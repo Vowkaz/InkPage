@@ -41,7 +41,7 @@ O projeto é GPL-3.0-only. Dependência nova precisa de licença compatível (MI
 - `npm test` e `npm run typecheck`: rode os dois antes de dar algo por pronto
 - `npx tsx scripts/roundtrip.ts PASTA`: abre e regrava todos os `.docx` de uma pasta e mostra o que se perdeu. Rode depois de mexer na leitura ou na gravação
 - `npm run probe`: confere se o `claude` real escreve um documento. Gasta um pouco do plano.
-- `npx tsx scripts/tokens.ts`: gera `web/src/tokens.css`; rode depois de mudar `tokens.json`
+- `npx tsx scripts/tokens.ts`: gera `web/src/tokens.css` e `docs/tokens.css`; rode depois de mudar `tokens.json`
 
 ## Onde fica cada coisa
 
@@ -57,6 +57,7 @@ O projeto é GPL-3.0-only. Dependência nova precisa de licença compatível (MI
 - `server/docs.ts`: pedidos em andamento, revisões, salvar e desfazer. `store.ts`: banco. `app.ts`: rotas. `pdf.ts`: LibreOffice
 - `web/src/Doc.vue`: a tela do documento e o salvamento. `Editor.vue`: um editor (corpo, cabeçalho ou rodapé). `editing.ts`: listas, estilos, ids e tudo que é desenhado sobre o texto. `Toolbar.vue` (as abas), `ContextMenu.vue` (botão direito), `Dialogs.vue` (tabela, espaçamento, assinaturas), `FindBar.vue`, `Chat.vue`, `Home.vue`
 - `design-system/project/`: tokens, CSS dos componentes e regras visuais
+- `docs/index.html`: a página do projeto no GitHub Pages, em português. Os outros idiomas ficam em `docs/texts.js`, e um texto novo vai nos dois
 
 O worker roda os arquivos `.ts` direto no Node, que só apaga os tipos: nada de `constructor(private x)`, `enum` ou `namespace` no que ele importa.
 

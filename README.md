@@ -4,6 +4,8 @@ A document editor that runs on your computer, for you and for Claude. Write by h
 
 It opens and exports `.docx`, and uses the Claude subscription you already have, through [Claude Code](https://claude.com/claude-code). There is no API key. It is the sibling of [InkCell](https://github.com/Vowkaz/InkCell), which does the same for spreadsheets.
 
+[Project page](https://vowkaz.github.io/InkPage/)
+
 ## Install
 
 You need git, Node 22 or later, and Claude Code installed. If it is signed out, InkPage shows a button to sign in with your Claude account. To export PDFs, you also need LibreOffice.
@@ -88,6 +90,8 @@ Opening it to the network has no encryption and no sign-in: anyone who reaches t
 - `npm run probe`: checks that your real `claude` can write a document. It uses a little of your plan.
 - `npx tsx scripts/roundtrip.ts FOLDER`: opens every `.docx` of a folder, and checks that nothing is lost on the way back.
 - `npx tsx scripts/tokens.ts`: updates the colours after a change in `design-system/project/tokens.json`.
+
+The project page is `docs/index.html`, published by GitHub Pages. It is written in Portuguese there; the other four languages are in `docs/texts.js`, so a change to a text goes in both.
 
 ## License
 

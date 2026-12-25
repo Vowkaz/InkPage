@@ -75,6 +75,10 @@ export function changesBetween(before: Snapshot, after: Snapshot): Change[] {
     else if (looks(old) !== looks(x)) out.push({ id, kind: 'format' })
     else if (moved.has(id)) out.push({ id, kind: 'moved' })
   }
+  // What is in a table is compared above. Its lines belong to the table itself.
+  const lines = (s: Snapshot) => new Map(blocksOf(s).filter(x => x.node.type === 'table').map(({ node: { attrs: t } }) => [t!.id as string, JSON.stringify([t!.tpr ?? '', t!.plain ?? false])]))
+  const old = lines(before)
+  for (const [id, now] of lines(after)) if (old.has(id) && old.get(id) !== now) out.push({ id, kind: 'format' })
   let last: string | null = null
   for (const x of a) {
     const id = ids(x.node)

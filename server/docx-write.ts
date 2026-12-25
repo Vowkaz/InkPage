@@ -1,5 +1,6 @@
 import type { Document, Element } from '@xmldom/xmldom'
-import { BUILT_IN, HYPERLINK, listLook } from '../shared/look.ts'
+import { BUILT_IN, HYPERLINK, isClause, listLook, madeHere } from '../shared/look.ts'
+import { grid } from '../shared/table.ts'
 import { blocksOf, PARTS } from '../shared/text.ts'
 import type { Look, Mark, Node, Part, Snapshot } from '../shared/types.ts'
 import { canon, extension, freeId, IMAGES, type Opened, readDocx, type Source } from './docx-read.ts'
@@ -11,6 +12,7 @@ const EMU = 9525
 const RPR = 'rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange'.split(' ')
 const PPR = 'pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange'.split(' ')
 const TCPR = 'cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers cellIns cellDel cellMerge tcPrChange'.split(' ')
+const TBLPR = 'tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar tblLook tblCaption tblDescription tblPrChange'.split(' ')
 const TWIPS = 15
 
 type Piece = [name: string, xml: string]
@@ -57,7 +59,7 @@ class Writer {
     if (align) props.push(['jc', `<w:jc w:val="${align === 'justify' ? 'both' : align}"/>`])
     if (num) {
       let id: string | undefined = num
-      if (num === 'bullet' || num.startsWith('number:')) { id = this.lists.get(num); if (!id) this.lists.set(num, id = this.nextList()) }
+      if (madeHere(num)) { id = this.lists.get(num); if (!id) this.lists.set(num, id = this.nextList()) }
       if (/^\d+$/.test(id!)) props.push(['numPr', `<w:numPr><w:ilvl w:val="${level ?? 0}"/><w:numId w:val="${id}"/></w:numPr>`])
     }
     if (sect) props.push(['sectPr', this.whole(sect)])
@@ -161,7 +163,7 @@ class Writer {
     const rest = columns > known.length ? Math.max(40, (room * 4 / 3 - known.reduce((a, b) => a + b, 0)) / (columns - known.length)) : 0
     const w = (i: number) => Math.round((widths[i] || rest) * TWIPS)
     const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="7A7D98"/>`).join('')
-    let out = `<w:tbl><w:tblPr>${this.whole(tpr) || (plain ? '' : `<w:tblW w:w="0" w:type="auto"/><w:tblBorders>${border}</w:tblBorders>`)}</w:tblPr><w:tblGrid>${Array.from({ length: columns }, (_, i) => `<w:gridCol w:w="${w(i)}"/>`).join('')}</w:tblGrid>`
+    let out = `<w:tbl><w:tblPr>${ordered(this.split(tpr ?? ''), TBLPR) || (plain ? '' : `<w:tblW w:w="0" w:type="auto"/><w:tblBorders>${border}</w:tblBorders>`)}</w:tblPr><w:tblGrid>${Array.from({ length: columns }, (_, i) => `<w:gridCol w:w="${w(i)}"/>`).join('')}</w:tblGrid>`
     for (const [r, row] of rows.entries()) {
       const trPr = this.whole(row.attrs?.rpr ?? '')
       out += `<w:tr>${trPr && `<w:trPr>${trPr}</w:trPr>`}`
@@ -187,21 +189,6 @@ class Writer {
     }
     return `${out}</w:tbl>`
   }
-}
-
-/** The cell on each column of a row, counting those that come down from the rows above. */
-export function grid(rows: Node[], row: number): { cell: Node; own: boolean }[] {
-  const lines: { cell: Node; own: boolean }[][] = rows.slice(0, row + 1).map(() => [])
-  for (let r = 0; r <= row; r++) {
-    let at = 0
-    for (const cell of rows[r].content ?? []) {
-      while (lines[r][at]) at++
-      const { colspan = 1, rowspan = 1 } = cell.attrs ?? {}
-      for (let i = 0; i < rowspan && r + i <= row; i++) for (let c = 0; c < colspan; c++) lines[r + i][at + c] = { cell, own: i === 0 }
-      at += colspan
-    }
-  }
-  return Array.from(lines[row], x => x ?? { cell: { type: 'tableCell', attrs: {}, content: [] }, own: true })
 }
 
 /**
@@ -304,9 +291,10 @@ async function writeLists(pkg: Package, main: string, look: Look, lists: Map<str
   const put = (xml: string, before?: Element | null) => { for (const e of fromPieces(xml, known)) root.insertBefore(doc.importNode(e, true), before ?? null) }
   for (const [num, number] of lists) {
     id++
-    const levels = listLook(look, num)!.levels.map((l, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${l.format}"/><w:lvlText w:val="${escape(l.text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${l.left * 20}" w:hanging="${l.hanging * 20}"/></w:pPr></w:lvl>`).join('')
+    const list = listLook(look, num)!
+    const levels = list.levels.map((l, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${l.format}"/><w:lvlText w:val="${escape(l.text)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${l.left * 20}" w:hanging="${l.hanging * 20}"/></w:pPr></w:lvl>`).join('')
     // Every definition goes before the first list that uses one.
-    put(`<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="hybridMultilevel"/>${levels}</w:abstractNum>`, kid(root, 'num') ?? kid(root, 'numIdMacAtCleanup'))
+    put(`<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="${isClause(list) ? 'multilevel' : 'hybridMultilevel'}"/>${levels}</w:abstractNum>`, kid(root, 'num') ?? kid(root, 'numIdMacAtCleanup'))
     put(`<w:num w:numId="${number}"><w:abstractNumId w:val="${id}"/></w:num>`, kid(root, 'numIdMacAtCleanup'))
   }
   pkg.put(path, declared(toXml(doc)))

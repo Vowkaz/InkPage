@@ -22,7 +22,8 @@ The code goes to `~/inkpage`. On Linux with systemd, InkPage also starts right a
 
 - **Two ways to start:** open a `.docx`, or begin with a blank page and write it yourself or ask Claude for the first draft.
 - **Changes by request:** write, shorten, correct, reorganise, format. You can also just ask a question about the document. Select a passage to have the request apply only to it.
-- **Editing by hand:** headings, bold, italic, colours, lists, links, alignment, tables, images, header and footer, find and replace. It saves by itself.
+- **Editing by hand:** headings, fonts, colours, lists, links, alignment, spacing and indents, images, header and footer, find and replace. It saves by itself.
+- **Contracts and letters:** clauses numbered 1., 1.1., 1.1.1., places to sign, "Page X of Y", and tables with merged cells, fills and borders.
 - **See what changed:** new text is yellow, and `[-]` shows what was removed.
 - **Undo:** every change goes into the history, yours or Claude's. It keeps the last 200 versions.
 - **Web search:** off until you turn on **Web** for a request. You see the questions and the sources.
@@ -35,7 +36,7 @@ The interface speaks English, Portuguese, Chinese, Russian and Japanese, has lig
 The original file is kept, and a paragraph you did not touch goes back to it exactly as it was. What InkPage cannot edit, such as a table of contents, an equation, a comment or a tracked change, stays in the file; some of it shows as a box you can move or delete.
 
 - The screen shows one long page. Where each page really ends is only known in the PDF or in Word.
-- Tables of contents and page numbers are updated by Word, not here.
+- Tables of contents and page numbers are updated by Word, not here. A page number you add shows as `#` on the screen, and as the number in the PDF and in Word.
 - Old `.doc` files, files with a password and the rare "strict" `.docx` do not open. Save them as a normal `.docx` first.
 
 ## How a request works

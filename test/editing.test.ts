@@ -1,4 +1,5 @@
 import { getSchema } from '@tiptap/core'
+import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { expect, it } from 'vitest'
 import { readDocx } from '../server/docx-read.ts'
@@ -6,7 +7,7 @@ import { Package } from '../server/docx-xml.ts'
 import { blank } from '../server/template.ts'
 import { extensions } from '../shared/schema.ts'
 import type { Node } from '../shared/types.ts'
-import { address, afterSplit, clearFormat, countWords, drawChanges, listKind, search, selected, setStyle, shiftLevel, toggleList, uniqueIds } from '../web/src/editing.ts'
+import { address, afterSplit, clearFormat, countWords, drawBorders, drawChanges, insertBlocks, joinCells, listKind, roomAt, search, selected, setRoom, setStyle, tableAt, shiftLevel, toggleList, uniqueIds } from '../web/src/editing.ts'
 
 const { look } = await readDocx(await Package.open(await blank()))
 const schema = getSchema(extensions({ media: p => p, owner: '', look: () => look }))
@@ -76,4 +77,40 @@ it('counts words in every language', () => {
 it('takes only addresses that are safe', () => {
   expect(['example.com/a', 'http://a.b', 'me@a.com', 'mailto:x@y.z', '#top', 'localhost:4690'].map(address)).toEqual(['https://example.com/a', 'http://a.b/', 'mailto:me@a.com', 'mailto:x@y.z', '#top', 'https://localhost:4690/'])
   for (const v of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'words here', '']) expect(address(v)).toBeNull()
+})
+it('numbers clauses together, with text between them', () => {
+  const s = state([p('a', 'One'), p('b', 'Text'), p('c', 'Two')], 2)
+  const on = s.apply(toggleList(s, s.tr, look, 'clause'))
+  const last = on.apply(on.tr.setSelection(TextSelection.create(on.doc, 13)))
+  const [a, b, c] = attrs(last.apply(toggleList(last, last.tr, look, 'clause')))
+  expect(a.num).toMatch(/^clause:/); expect(b.num).toBeNull(); expect(c.num).toBe(a.num)
+  expect(listKind(look, a)).toBe('clause')
+})
+it('sets space and reads it back', () => {
+  const s = state([p('a', 'One', { ppr: '<w:keepNext/>' })])
+  const out = s.apply(setRoom(s, s.tr, { line: 1.5, first: 35 }))
+  expect(out.doc.firstChild!.attrs.ppr).toContain('<w:keepNext/>')
+  expect(roomAt(out, look)).toMatchObject({ line: 1.5, first: 35, after: 7 })
+})
+it('puts blocks after the text, or in place of an empty paragraph', () => {
+  const block = { type: 'paragraph', attrs: { id: 'n' } }
+  const s = state([p('a', 'One')], 2), out = s.apply(insertBlocks(s, s.tr, [block]))
+  expect(out.doc.childCount).toBe(3); expect(out.selection.$from.index(0)).toBe(2)
+  const e = state([p('a', '')]), alone = e.apply(insertBlocks(e, e.tr, [block]))
+  expect(attrs(alone)[0].id).toBe('n'); expect(alone.doc.childCount).toBe(2)
+})
+it('merges, splits and draws the lines of a table', () => {
+  const cell = (id: string) => ({ type: 'tableCell', attrs: { cpr: '<w:tcBorders><w:top w:val="nil"/></w:tcBorders>' }, content: [p(id, id)] })
+  let s = state([{ type: 'table', attrs: { id: 't' }, content: [['a', 'b'], ['c', 'd']].map(r => ({ type: 'tableRow', content: r.map(cell) })) }, p('z', 'end')], 4)
+  const at = (i: number) => 1 + TableMap.get(s.doc.firstChild!).map[i]
+  s = s.apply(s.tr.setSelection(CellSelection.create(s.doc, at(0), at(2))))
+  expect(tableAt(s)).toMatchObject({ canMerge: true, canSplit: false, borders: 'all' })
+  s = s.apply(joinCells(s, s.tr, 'merge'))
+  expect(s.doc.firstChild!.firstChild!.firstChild!.attrs.rowspan).toBe(2)
+  expect(s.selection.$from.parent.textContent).toBe('a')
+  s = s.apply(joinCells(s, s.tr, 'split'))
+  expect(s.doc.firstChild!.child(1).childCount).toBe(2)
+  s = s.apply(drawBorders(s, s.tr, 'outline', '#112233'))
+  expect(tableAt(s)).toMatchObject({ borders: 'outline', line: '#112233' })
+  s.doc.firstChild!.descendants(n => { if (n.type.name === 'tableCell') expect(n.attrs.cpr).toBe('') })
 })

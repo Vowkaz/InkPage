@@ -9,6 +9,7 @@ import Text from '@tiptap/extension-text'
 import Underline from '@tiptap/extension-underline'
 import type { Schema } from '@tiptap/pm/model'
 import { cssText, fontName, HIGHLIGHTS, paraCss, runCss } from './look.ts'
+import { cellCss, tableCss } from './table.ts'
 import type { Look } from './types.ts'
 
 /*
@@ -116,14 +117,18 @@ export function extensions(o: SchemaOptions): AnyExtension[] {
     renderHTML: ({ HTMLAttributes }) => ['ins', HTMLAttributes, 0],
   })
 
+  /** The properties of a table, which also say how its lines look. The view of a table only knows what its attributes render. */
+  const { tpr } = own('tpr', '')
+  const lined = { ...tpr, renderHTML: (a: Record<string, any>) => { const style = tableCss(a.tpr ?? ''); return { ...tpr.renderHTML(a), ...(style && { style, 'data-lines': '' }) } } }
+
   return [
     Document, Text, Paragraph, Locked, Raw, Image, HardBreak,
-    Table.extend({ addAttributes() { return { ...this.parent?.(), ...own('id'), ...own('tpr', ''), ...own('plain', false) } } }).configure({ resizable: true, cellMinWidth: 24, renderWrapper: false }),
+    Table.extend({ addAttributes() { return { ...this.parent?.(), ...own('id'), tpr: lined, ...own('plain', false) } } }).configure({ resizable: true, cellMinWidth: 24, renderWrapper: false }),
     TableRow.extend({ content: 'tableCell+', addAttributes() { return { ...this.parent?.(), ...own('rpr', '') } } }),
     TableCell.extend({
       addAttributes() { return { ...this.parent?.(), ...own('cpr', ''), ...own('fill'), ...own('wide') } },
       parseHTML: () => [{ tag: 'td' }, { tag: 'th' }],
-      renderHTML({ node, HTMLAttributes }) { return ['td', mergeAttributes(HTMLAttributes, node.attrs.fill ? styled({ fill: node.attrs.fill }) : {}), 0] },
+      renderHTML({ node, HTMLAttributes }) { return ['td', mergeAttributes(HTMLAttributes, node.attrs.fill ? styled({ fill: node.attrs.fill }) : {}, cellCss(node.attrs.cpr) ? { style: cellCss(node.attrs.cpr) } : {}), 0] },
     }),
     Tracked, Run, Link.configure({ openOnClick: false, defaultProtocol: 'https', HTMLAttributes: { target: null, rel: 'noopener noreferrer' } }),
     Bold.configure(), Italic, Underline, Strike,

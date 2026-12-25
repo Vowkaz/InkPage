@@ -1,17 +1,26 @@
 import type { Css, ListLevel, ListLook, Look, Node, StyleLook } from './types.ts'
-import { darkFill, darkText } from './shade.ts'
+import { darkFill, darkMark, darkText } from './shade.ts'
 
 /*
  * What Word's properties look like on the screen. They are read from the XML kept with each piece of text, which this
  * app wrote itself with one serializer, so plain patterns are enough.
  */
 const attr = (tag: string, name: string) => new RegExp(` w:${name}="([^"]*)"`).exec(tag)?.[1]
-const find = (xml: string, name: string) => new RegExp(`<w:${name}(?=[ />])[^>]*>`).exec(xml)?.[0]
+export const find = (xml: string, name: string) => new RegExp(`<w:${name}(?=[ />])[^>]*>`).exec(xml)?.[0]
 const points = (v: string | undefined) => (v !== undefined && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) / 20 : undefined)
 const on = (tag: string | undefined) => (tag === undefined ? undefined : !/^(0|false|off|none)$/.test(attr(tag, 'val') ?? '1'))
 const hex = (v: string | undefined) => (v && /^[0-9a-f]{6}$/i.test(v) ? `#${v.toLowerCase()}` : undefined)
 /** A font name goes into a style, so it keeps to letters, digits and a little more. */
 export const fontName = (v: string | undefined) => v?.replace(/[^\p{L}\p{N} _.-]/gu, '').trim() || undefined
+
+/** A line of a border, as Word describes it. Without a colour it takes the one of the text. */
+export function borderCss(tag: string | undefined): string | undefined {
+  if (!tag) return undefined
+  const v = attr(tag, 'val') ?? 'single', color = hex(attr(tag, 'color'))
+  if (v === 'nil' || v === 'none') return 'none'
+  const style = /double|triple|thick.*thin|thin.*thick/i.test(v) ? 'double' : /^dotted$/.test(v) ? 'dotted' : /dash|dot/i.test(v) ? 'dashed' : 'solid'
+  return `${Math.max(style === 'double' ? 2.25 : .75, (Number(attr(tag, 'sz')) || 4) / 8)}pt ${style} ${color ? `light-dark(${color},${darkMark(color)})` : 'currentColor'}`
+}
 
 export const HIGHLIGHTS: Record<string, string> = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff', blue: '#0000ff', red: '#ff0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#c0c0c0', black: '#000000', white: '#ffffff' }
 
@@ -43,13 +52,15 @@ export function paraCss(xml: string): Css {
   const line = Number(attr(s, 'line')) || undefined, exact = /^(exact|atLeast)$/.test(attr(s, 'lineRule') ?? '')
   const auto = (name: string) => /^(1|true|on)$/.test(attr(s, name) ?? '')
   const hanging = points(attr(i, 'hanging'))
+  const box = /<w:pBdr>.*?<\/w:pBdr>/s.exec(xml)?.[0] ?? ''
+  const rule = (side: string) => { const b = borderCss(find(box, side)); return b === 'none' ? undefined : b }
   return clean({
     align: jc ? alignOf(attr(jc, 'val')) : undefined,
     before: auto('beforeAutospacing') ? 14 : points(attr(s, 'before')), after: auto('afterAutospacing') ? 14 : points(attr(s, 'after')),
     line: line && !exact ? line / 240 : undefined, lineExact: line && exact ? line / 20 : undefined,
     left: points(attr(i, 'left') ?? attr(i, 'start')), right: points(attr(i, 'right') ?? attr(i, 'end')),
     first: hanging !== undefined ? -hanging : points(attr(i, 'firstLine')),
-    fill: shd && hex(attr(shd, 'fill')), pageBreak: on(find(xml, 'pageBreakBefore')),
+    fill: shd && hex(attr(shd, 'fill')), pageBreak: on(find(xml, 'pageBreakBefore')), ruleTop: rule('top'), ruleBottom: rule('bottom'),
   })
 }
 
@@ -72,6 +83,7 @@ export function cssText(c: Css): string {
   put('margin-top', c.before !== undefined && `${c.before}pt`); put('margin-bottom', c.after !== undefined && `${c.after}pt`)
   put('margin-left', c.left !== undefined && `${c.left}pt`); put('margin-right', c.right !== undefined && `${c.right}pt`)
   put('text-indent', c.first !== undefined && `${c.first}pt`)
+  put('border-top', c.ruleTop); put('border-bottom', c.ruleBottom)
   // Word measures a line by the font, which is taller than its size.
   put('line-height', c.lineExact ? `${c.lineExact}pt` : c.line && Math.round(c.line * 122) / 100)
   return out.join(';')
@@ -98,12 +110,17 @@ export const byRole = (look: Look, role: string): StyleLook | undefined => (role
 const DECIMAL = ['decimal', 'lowerLetter', 'lowerRoman']
 const BULLETS = ['•', '◦', '▪']
 const nine = (f: (i: number) => Pick<ListLevel, 'format' | 'text'>): ListLevel[] => Array.from({ length: 9 }, (_, i) => ({ ...f(i), start: 1, left: 36 * (i + 1), hanging: 18 }))
-/** Lists made in the app: `bullet`, or `number:` and anything that sets one list apart from the others. */
+/** Lists made in the app: `bullet`, or `number:` or `clause:` and anything that sets one list apart from the others. */
 export function listLook(look: Look, num: string): ListLook | undefined {
   if (num === 'bullet') return { key: 'bullet', levels: nine(i => ({ format: 'bullet', text: BULLETS[i % 3] })) }
   if (num.startsWith('number:')) return { key: num, levels: nine(i => ({ format: DECIMAL[i % 3], text: `%${i + 1}.` })) }
+  if (num.startsWith('clause:')) return { key: num, levels: Array.from({ length: 9 }, (_, i) => ({ format: 'decimal', text: `${Array.from({ length: i + 1 }, (_, n) => `%${n + 1}`).join('.')}.`, start: 1, left: 24 + 24 * i, hanging: 24 + 10 * i })) }
   return look.lists[num]
 }
+
+export const madeHere = (num: string) => num === 'bullet' || /^(number|clause):/.test(num)
+/** Whether the second level repeats the number of the first, as in 1.1. */
+export const isClause = (list: ListLook | undefined) => /%1.*%2/.test(list?.levels[1]?.text ?? '')
 
 /** The list a paragraph is in, by itself or by its style. */
 export function listOf(look: Look, attrs: Record<string, any> = {}): { num: string; level: number } | null {

@@ -36,6 +36,8 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o documento foge diss
 
 ## Barra de formatação
 
+- Tem abas: Início, Inserir e, com o cursor numa tabela, Tabela. Desfazer, Refazer e Localizar ficam ao lado delas, em qualquer aba.
+- Uma escolha rápida é uma lista (`pick`); o que pede números ou nomes abre um diálogo.
 - Usa os mesmos botões do resto do app: `[ B ]`, `[ 1. ]`, `[ Link ]`. O que está ligado no texto fica em `carbon-wash`.
 - Um botão com símbolo tem sempre nome acessível e dica. Os de tabela e de imagem só aparecem quando servem.
 - Clicar nela nunca tira a seleção do texto.

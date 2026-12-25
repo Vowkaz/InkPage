@@ -47,13 +47,14 @@ O projeto é GPL-3.0-only. Dependência nova precisa de licença compatível (MI
 
 - `shared/schema.ts`: os tipos de bloco e de formatação, usados pelo editor e pelo servidor
 - `shared/look.ts`: do XML do Word para o que aparece na tela, os estilos prontos e a contagem das listas
+- `shared/para.ts`, `table.ts`, `pieces.ts`: espaço e recuo, bordas e células mescladas, e as peças prontas (número de página, linha, assinaturas). O editor e os scripts usam as mesmas funções
 - `server/docx-xml.ts`, `docx-read.ts`, `docx-write.ts`: o pacote, a leitura e a gravação. `template.ts` faz o documento em branco
 - `server/document.ts`: as operações dos scripts sobre o documento (`Paper`) e a validação do que chega (`tidy`)
 - `server/diff.ts`: o que mudou entre duas versões, palavra por palavra
 - `server/agent.ts`, `context.ts`, `script-api.ts`, `sandbox.ts`, `sandbox-worker.ts`: o pedido, como o documento é descrito, a API dos scripts e a execução isolada
 - `server/claude.ts`, `login.ts`, `search.ts`: o comando `claude`, o login pelo app e a busca na web
 - `server/docs.ts`: pedidos em andamento, revisões, salvar e desfazer. `store.ts`: banco. `app.ts`: rotas. `pdf.ts`: LibreOffice
-- `web/src/Doc.vue`: a tela do documento e o salvamento. `Editor.vue`: um editor (corpo, cabeçalho ou rodapé). `editing.ts`: listas, estilos, ids e tudo que é desenhado sobre o texto. `Toolbar.vue`, `FindBar.vue`, `Chat.vue`, `Home.vue`
+- `web/src/Doc.vue`: a tela do documento e o salvamento. `Editor.vue`: um editor (corpo, cabeçalho ou rodapé). `editing.ts`: listas, estilos, ids e tudo que é desenhado sobre o texto. `Toolbar.vue` (as abas), `Dialogs.vue` (tabela, espaçamento, assinaturas), `FindBar.vue`, `Chat.vue`, `Home.vue`
 - `design-system/project/`: tokens, CSS dos componentes e regras visuais
 
 O worker roda os arquivos `.ts` direto no Node, que só apaga os tipos: nada de `constructor(private x)`, `enum` ou `namespace` no que ele importa.

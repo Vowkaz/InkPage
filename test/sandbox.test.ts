@@ -77,3 +77,34 @@ it('describes the document', async () => {
   expect(text).toContain('<selection blocks="p3">\n10 dias\n</selection>')
   expect(text).not.toContain('empty=')
 })
+it('numbers clauses, with text between them', async () => {
+  const out = await run('insert({ end: "body" }, [{ text: "Objeto", list: "clause" }, { text: "Escopo", list: "clause", level: 1 }, "Texto solto", { text: "Prazo", list: "clause" }, { text: "Item", list: "number" }]); insert({ end: "body" }, { text: "Foro", list: "clause", lineSpacing: 1.5, firstLine: 20 })', await blank())
+  expect(out.error).toBeNull()
+  expect(out.report).toMatch(/1\.\] Objeto[^]*1\.1\.\] Escopo[^]*2\.\] Prazo[^]*1\.\] Item[^]*3\.\] Foro/)
+  expect(out.nodes.at(-1)!.attrs!.ppr).toBe('<w:spacing w:line="360" w:lineRule="auto"/><w:ind w:firstLine="400"/>')
+  expect((await run('format("p1", { lineSpacing: "2" })')).error).toMatch(/"lineSpacing" must be a number/)
+  expect((await run('format("p1", { list: "legal" })')).error).toMatch(/"list" must be/)
+})
+it('puts page numbers, lines and places to sign', async () => {
+  const out = await run('insert({ end: "footer" }, { text: ["Página ", { field: "page" }, " de ", { field: "pages" }], align: "center" }); insert({ end: "body" }, [{ rule: true }, { signatures: [["Ana", "CPF 1"], ["Rui"], ["Eva"]] }])')
+  expect(out.error).toBeNull()
+  expect(readable(out.snapshot.footer!)).toBe('Página # de #')
+  expect(out.snapshot.body.content!.at(-1)!.content!.map(r => r.content!.length)).toEqual([2, 2])
+  expect((await run('insert({ end: "body" }, { signatures: ["Ana"] })')).error).toMatch(/lines of each person/)
+})
+it('merges, splits and draws the lines of a table', async () => {
+  const make = 'const [id] = insert({ end: "body" }, { table: [["A", "B", "C"], ["1", "2", "3"], ["4", "5", "6"]] }); const t = table(id);'
+  const table = (o: Awaited<ReturnType<typeof run>>) => o.snapshot.body.content!.at(-1)!
+  const spans = (o: Awaited<ReturnType<typeof run>>) => table(o).content!.map(r => r.content!.map(c => [c.attrs!.colspan, c.attrs!.rowspan]))
+  const one = await run(`${make} t.merge(0, 0, 2, 2)`)
+  expect(spans(one)).toEqual([[[2, 2], [1, 1]], [[1, 1]], [[1, 1], [1, 1], [1, 1]]])
+  expect(readable(table(one)).startsWith('A\nB\n1\n2\tC')).toBe(true)
+  // Whole rows become one, because a row needs a cell of its own.
+  expect(spans(await run(`${make} t.merge(0, 0, 2, 3)`))).toEqual([[[3, 1]], [[1, 1], [1, 1], [1, 1]]])
+  expect(spans(await run(`${make} t.merge(0, 0, 2, 2); t.split(1, 1)`))).toEqual(Array(3).fill(Array(3).fill([1, 1])))
+  expect((await run(`${make} t.merge(0, 0, 2, 2); t.merge(1, 1, 1, 2)`)).error).toMatch(/part of a merged cell/)
+  expect((await run(`${make} t.merge(2, 2, 2, 1)`)).error).toMatch(/cannot be merged/)
+  // Lines alone are a change too, or the request would be thrown away.
+  const file = await docx('<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>')
+  expect(await run('table("t1").borders("all", "#ff0000")', file)).toMatchObject({ error: null, changed: true, changes: [{ id: 't1', kind: 'format' }] })
+})

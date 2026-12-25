@@ -54,6 +54,7 @@ const host: Record<string, (...a: any[]) => unknown> = {
   styles: () => paper.styles(),
   tableText: id => paper.tableText(id), setCell: (id, r, c, v) => paper.setCell(id, r, c, v), fillCell: (id, r, c, v) => paper.fillCell(id, r, c, v),
   insertRow: (id, at, v) => paper.insertRow(id, at, v), deleteRow: (id, at) => paper.deleteRow(id, at), insertColumn: (id, at, v) => paper.insertColumn(id, at, v), deleteColumn: (id, at) => paper.deleteColumn(id, at),
+  mergeCells: (id, r, c, rows, columns) => paper.mergeCells(id, r, c, rows, columns), splitCell: (id, r, c) => paper.splitCell(id, r, c), borders: (id, kind, color) => paper.borders(id, kind, color ?? null),
   log: s => { if (logs.length < 200) logs.push(String(s).slice(0, 20_000)) },
   reply: s => { replied = String(s).slice(0, 8000) },
 }

@@ -5,6 +5,8 @@ import { Package } from '../server/docx-xml.ts'
 import { Paper } from '../server/document.ts'
 import { blank } from '../server/template.ts'
 import { labels } from '../shared/look.ts'
+import { setSpace } from '../shared/para.ts'
+import { bordersOf } from '../shared/table.ts'
 import { readable, walk } from '../shared/text.ts'
 import type { Snapshot } from '../shared/types.ts'
 import { docx, p, picture, PNG, toc } from './docx-files.ts'
@@ -124,4 +126,23 @@ it('says why it cannot open a file', async () => {
   await expect(Package.open(Buffer.from('d0cf11e0a1b11ae1', 'hex'))).rejects.toThrow(/password or is an old \.doc/)
   await expect(Package.open(Buffer.from('hello'))).rejects.toThrow('could not be read')
   await expect(open(await docx('').then(async d => { const JSZip = (await import('jszip')).default; const z = await JSZip.loadAsync(d); z.file('word/document.xml', '<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'); return z.generateAsync({ type: 'nodebuffer' }) }))).rejects.toThrow('document type')
+})
+it('changes space and indents, and keeps what it does not know of them', async () => {
+  expect(setSpace('<w:keepNext/><w:spacing w:before="1" w:beforeAutospacing="1" w:after="200"/><w:rPr><w:spacing w:val="20"/></w:rPr>', { line: 1.5, before: 6 })).toBe('<w:keepNext/><w:spacing w:before="120" w:after="200" w:line="360" w:lineRule="auto"/><w:rPr><w:spacing w:val="20"/></w:rPr>')
+  expect(setSpace('<w:ind w:start="10" w:hanging="360"/>', { left: 20, first: 35.4 })).toBe('<w:ind w:left="400" w:firstLine="708"/>')
+  expect(setSpace('<w:ind w:left="10"/>', { left: null })).toBe('')
+})
+it('writes clauses, fields, signatures and lines, and reads them back', async () => {
+  const { xml, out, again } = await edit(await blank(), x => {
+    x.insert({ start: 'body' }, [{ text: 'Objeto', list: 'clause' }, { text: 'Escopo', list: 'clause', level: 1 }, { rule: true }, { signatures: [['Ana'], ['Rui']] }, { text: [{ field: 'page', bold: true }] }, { table: [['a', 'b'], ['c', 'd']] }])
+    const id = [...walk(x.snap.body)].filter(b => b.node.type === 'table').at(-1)!.node.attrs!.id
+    x.mergeCells(id, 0, 0, 2, 1); x.borders(id, 'outline', '#ff0000')
+  })
+  expect([...labels(again.snapshot.body, again.look).values()].map(l => l.label)).toEqual(['1.', '1.1.'])
+  expect(await text(out, 'word/numbering.xml')).toContain('w:multiLevelType w:val="multilevel"')
+  expect(xml).toMatch(/<w:rPr><w:b\/><w:bCs\/><\/w:rPr><w:fldChar w:fldCharType="begin"\/><w:instrText xml:space="preserve"> PAGE <\/w:instrText>/)
+  expect(xml).toMatch(/<w:tblW w:w="0" w:type="auto"\/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="FF0000"\/>/)
+  const tables = again.snapshot.body.content!.filter(n => n.type === 'table')
+  expect(tables.map(t => bordersOf(t.attrs!.tpr, t.attrs!.plain))).toEqual(['none', 'outline'])
+  expect(tables[1].content![0].content![0].attrs).toMatchObject({ rowspan: 2, colspan: 1 })
 })

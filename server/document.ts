@@ -1,5 +1,8 @@
-import { HIGHLIGHTS, listLook, listOf, ROLES, byRole } from '../shared/look.ts'
+import { HIGHLIGHTS, isClause, listLook, listOf, ROLES, byRole } from '../shared/look.ts'
+import { setSpace, type Space } from '../shared/para.ts'
+import { pageField, RULE, signatures } from '../shared/pieces.ts'
 import { schema } from '../shared/schema.ts'
+import { BORDERS, type Borders, dropCellBorders, lineColor, mergeCells, setBorders, splitCell } from '../shared/table.ts'
 import { inlineText, newId, PARTS, readable, walk } from '../shared/text.ts'
 import type { Look, Mark, Node, Part, Snapshot } from '../shared/types.ts'
 
@@ -19,9 +22,12 @@ export function tidy(s: Snapshot): Snapshot {
 }
 
 export interface Style { bold?: boolean | null; italic?: boolean | null; underline?: boolean | null; strike?: boolean | null; color?: string | null; highlight?: string | null; size?: number | null; font?: string | null; script?: string | null; link?: string | null }
-export type Content = string | (string | ({ text: string } & Style))[]
+export type Content = string | (string | ({ text: string } & Style) | ({ field: 'page' | 'pages' } & Style))[]
+type List = 'bullet' | 'number' | 'clause'
+/** Space around paragraphs, in points. */
+export interface Room { lineSpacing?: number | null; spaceBefore?: number | null; spaceAfter?: number | null; indentLeft?: number | null; indentRight?: number | null; firstLine?: number | null }
 export type Where = { before: string } | { after: string } | { start: Part } | { end: Part }
-export type Block = Style & { text?: Content; style?: string; list?: 'bullet' | 'number' | null; level?: number; restart?: boolean; align?: string; like?: string; table?: Content[][]; header?: boolean; widths?: number[]; pageBreak?: boolean }
+export type Block = Style & Room & { rule?: boolean; signatures?: string[][]; text?: Content; style?: string; list?: List | null; level?: number; restart?: boolean; align?: string; like?: string; table?: Content[][]; header?: boolean; widths?: number[]; pageBreak?: boolean }
 
 const HEX = /^#[0-9a-f]{6}$/i
 const SWITCH = ['bold', 'italic', 'underline', 'strike'] as const
@@ -42,6 +48,18 @@ function marksOf(s: Style): Map<string, Mark | null> {
   put('link', 'link', v => typeof v === 'string' && /^(https?:\/\/|mailto:|tel:|#)\S+$/i.test(v), v => ({ href: v }), 'an address starting with https://, mailto: or tel:')
   return out
 }
+const ROOM = { lineSpacing: ['line', .5, 10], spaceBefore: ['before', 0, 500], spaceAfter: ['after', 0, 500], indentLeft: ['left', 0, 500], indentRight: ['right', 0, 500], firstLine: ['first', -500, 500] } as const
+function roomOf(s: Room): Space {
+  const out: Space = {}
+  for (const [k, [to, min, max]] of Object.entries(ROOM)) {
+    const v = s[k as keyof Room]
+    if (v === undefined) continue
+    if (v !== null && !(typeof v === 'number' && v >= min && v <= max)) throw new Error(`"${k}" must be a number from ${min} to ${max}, or null to remove it.`)
+    out[to] = v
+  }
+  return out
+}
+const LISTS = ['bullet', 'number', 'clause']
 const dress = (marks: Mark[] = [], change: Map<string, Mark | null>): Mark[] => [...marks.filter(m => !change.has(m.type)), ...[...change.values()].filter(m => m !== null)]
 const mark = (n: Node, marks: Mark[]): Node => { const { marks: _, ...rest } = n; return marks.length ? { ...rest, marks } : rest }
 
@@ -104,9 +122,22 @@ export class Paper {
     return at && format ? { ...at, kind: format === 'bullet' ? 'bullet' : 'number' } : null
   }
 
+  /** Whether a paragraph is in a list that another of this kind can go on with. */
+  private fits(at: ReturnType<Paper['listKind']> | undefined, wanted: List) { return !!at && at.kind === (wanted === 'bullet' ? 'bullet' : 'number') && (wanted !== 'clause' || isClause(listLook(this.look, at.num))) }
+  /** The clauses of a document count together, whatever is between them. */
+  private clauses(): string | undefined {
+    for (const b of walk(this.snap.body)) { const at = b.node.type === 'paragraph' ? this.listKind(b.node) : null; if (this.fits(at, 'clause')) return at!.num }
+    return undefined
+  }
+
   private runs(content: Content, base: Mark[] = []): Node[] {
     const list = Array.isArray(content) ? content : [content]
     return glue(list.flatMap(c => {
+      if (typeof c === 'object' && c && 'field' in c) {
+        const { field, ...style } = c
+        if (field !== 'page' && field !== 'pages') throw new Error('"field" must be "page" or "pages".')
+        return [mark(pageField(field), dress(base, marksOf(style)))]
+      }
       const { text, ...style } = typeof c === 'object' && c ? c : { text: String(c ?? '') }
       if (typeof text !== 'string') throw new Error('Text must be a string, or an array of strings and { text, bold, ... }.')
       const marks = dress(base, marksOf(style))
@@ -177,26 +208,33 @@ export class Paper {
 
   insert(where: Where, blocks: Block[]): string[] {
     const { list, index, near } = this.place(where)
-    let fresh: string | undefined
+    let fresh: string | undefined, clause: string | undefined
     const made = blocks.map((b): Node => {
       if (b.table) return this.newTable(b)
+      if (b.signatures) {
+        if (!Array.isArray(b.signatures) || !b.signatures.length || b.signatures.some(p => !Array.isArray(p) || p.some(l => typeof l !== 'string'))) throw new Error('"signatures" must be an array with the lines of each person: [["Ana Souza", "CPF 000"], ["Client"]].')
+        return signatures(b.signatures, this.room())
+      }
+      if (b.rule) return { type: 'paragraph', attrs: { id: newId(), ppr: RULE } }
       if (b.pageBreak) return { type: 'paragraph', attrs: { id: newId() }, content: [{ type: 'hardBreak', attrs: { kind: 'page' } }] }
       const like = b.like ? this.paragraph(b.like).node : undefined
       const wanted = b.list ?? null
-      if (wanted && !['bullet', 'number'].includes(wanted)) throw new Error('"list" must be "bullet" or "number".')
+      if (wanted && !LISTS.includes(wanted)) throw new Error('"list" must be "bullet", "number" or "clause".')
       const style = b.style !== undefined ? this.style(b.style) : undefined
-      const from = like ?? this.model(near, style ?? (wanted ? undefined : this.look.normal), wanted)
+      const from = like ?? this.model(near, style ?? (wanted ? undefined : this.look.normal), wanted === 'clause' ? 'number' : wanted)
       const attrs: Record<string, any> = { id: newId(), style: style ?? from?.attrs!.style ?? null, align: from?.attrs!.align ?? null, ppr: (from?.attrs!.ppr ?? '').replace(/<w:pageBreakBefore[^>]*>/g, '') }
       if (like && !wanted) { attrs.num = like.attrs!.num; attrs.level = like.attrs!.level }
       if (wanted) {
         const beside = near && this.listKind(near)
         // Next to a list of the same kind, it goes on with that list.
-        const goes = !b.restart && (fresh ?? (beside?.kind === wanted ? beside.num : undefined))
-        attrs.num = wanted === 'bullet' ? (beside?.kind === 'bullet' ? beside.num : from ? this.listKind(from)!.num : 'bullet') : goes || `number:${newId()}`
+        const goes = !b.restart && (wanted === 'clause' ? clause ?? this.clauses() : fresh ?? (beside && this.fits(beside, wanted) ? beside.num : undefined))
+        attrs.num = wanted === 'bullet' ? (beside?.kind === 'bullet' ? beside.num : from ? this.listKind(from)!.num : 'bullet') : goes || `${wanted}:${newId()}`
+        if (wanted === 'clause') clause = attrs.num
         if (wanted === 'number') fresh = attrs.num
         attrs.level = Math.min(8, Math.max(0, b.level ?? 0))
       } else fresh = undefined
       if (b.align !== undefined) attrs.align = this.align(b.align)
+      attrs.ppr = setSpace(attrs.ppr, roomOf(b))
       const base = from ? this.common(from, like ? undefined : ['run', 'font', 'size', 'color']) : []
       return { type: 'paragraph', attrs, content: this.runs(b.text ?? '', dress(base, marksOf(pickStyle(b)))) }
     })
@@ -209,11 +247,14 @@ export class Paper {
 
   private align(v: unknown) { if (v !== null && !['left', 'center', 'right', 'justify'].includes(v as string)) throw new Error('"align" must be "left", "center", "right" or "justify".'); return v }
 
+  /** The width between the margins, in pixels. */
+  private room() { const { width, left, right } = this.look.page; return (width - left - right) * 4 / 3 }
+
   private newTable(b: Block): Node {
     const rows = b.table!
     const columns = Math.max(0, ...rows.map(r => (Array.isArray(r) ? r.length : 0)))
     if (!columns) throw new Error('A table needs rows with cells: [["Item", "Price"], ["Pen", "10"]].')
-    const page = this.look.page, room = (page.width - page.left - page.right) * 4 / 3
+    const room = this.room()
     const parts = b.widths?.length === columns && b.widths.every(w => w > 0) ? b.widths : Array(columns).fill(1)
     const all = parts.reduce((x, y) => x + y, 0)
     return { type: 'table', attrs: { id: newId() }, content: rows.map((r, i) => ({ type: 'tableRow', attrs: { rpr: i === 0 && b.header !== false ? '<w:tblHeader/>' : '' }, content: Array.from({ length: columns }, (_, c) => ({
@@ -243,8 +284,9 @@ export class Paper {
   }
 
   /** Looks of whole paragraphs, or only of some words in them. */
-  format(ids: string[], f: Style & { style?: string; align?: string | null; list?: 'bullet' | 'number' | null; level?: number; restart?: boolean }, words?: string) {
-    const change = marksOf(pickStyle(f))
+  format(ids: string[], f: Style & Room & { style?: string; align?: string | null; list?: List | null; level?: number; restart?: boolean }, words?: string) {
+    const change = marksOf(pickStyle(f)), space = roomOf(f)
+    if (f.list && !LISTS.includes(f.list)) throw new Error('"list" must be "bullet", "number" or "clause".')
     let shared: string | undefined
     for (const id of ids) {
       const { node: n, parent, index } = this.paragraph(id)
@@ -260,10 +302,12 @@ export class Paper {
       if (change.size) n.content = glue((n.content ?? []).map(c => mark(c, dress(c.marks, change))))
       if (f.style !== undefined) n.attrs!.style = this.style(f.style)
       if (f.align !== undefined) n.attrs!.align = this.align(f.align)
+      if (Object.keys(space).length) n.attrs!.ppr = setSpace(n.attrs!.ppr ?? '', space)
       if (f.list === null) { n.attrs!.num = this.look.styles.find(s => s.id === (n.attrs!.style ?? this.look.normal))?.num ? '0' : null; n.attrs!.level = 0 }
       else if (f.list) {
         const before = parent.content![index - 1], beside = before?.type === 'paragraph' ? this.listKind(before) : null
-        shared ??= f.list === 'bullet' ? 'bullet' : !f.restart && beside?.kind === 'number' ? beside.num : `number:${newId()}`
+        const goes = f.restart ? undefined : f.list === 'clause' ? this.clauses() : beside && this.fits(beside, f.list) ? beside.num : undefined
+        shared ??= f.list === 'bullet' ? 'bullet' : goes ?? `${f.list}:${newId()}`
         n.attrs!.num = shared
       }
       if (f.level !== undefined) {
@@ -286,6 +330,16 @@ export class Paper {
     cell.content = cell.content!.filter(n => n === first || n.type !== 'paragraph')
   }
   fillCell(id: string, r: number, c: number, color: string | null) { if (color !== null && !HEX.test(color)) throw new Error('The color must be like "#ffee00", or null.'); this.cell(id, r, c).attrs!.fill = color }
+  mergeCells(id: string, r: number, c: number, rows: number, columns: number) { mergeCells(this.table(id), r, c, r + rows, c + columns) }
+  splitCell(id: string, r: number, c: number) { splitCell(this.table(id), r, c, newId) }
+  borders(id: string, kind: Borders, color: string | null) {
+    const t = this.table(id)
+    if (!BORDERS.includes(kind)) throw new Error('The borders must be "all", "outline", "horizontal" or "none".')
+    if (color !== null && !HEX.test(color)) throw new Error('The color must be like "#ffee00", or null.')
+    t.attrs!.tpr = setBorders(t.attrs!.tpr ?? '', kind, color ?? lineColor(t.attrs!.tpr ?? ''))
+    t.attrs!.plain = kind === 'none'
+    for (const row of t.content!) for (const cell of row.content!) cell.attrs = { ...cell.attrs, cpr: dropCellBorders(cell.attrs?.cpr ?? '') }
+  }
   private even(t: Node) { if (t.content!.some(r => r.content!.some(c => (c.attrs?.rowspan ?? 1) > 1 || (c.attrs?.colspan ?? 1) > 1))) throw new Error('This table has merged cells, so its rows and columns cannot be added or removed.') }
   private copy(cell: Node, content: Content): Node {
     const p = cell.content!.find(n => n.type === 'paragraph')

@@ -29,6 +29,8 @@ export interface Css {
   line?: number; lineExact?: number
   /** Before this paragraph a new page starts. */
   pageBreak?: boolean
+  /** Lines over and under the paragraph. */
+  ruleTop?: string; ruleBottom?: string
 }
 export interface StyleLook { id: string; name: string; kind: 'paragraph' | 'character'; css: Css; level?: number; num?: string; numLevel?: number; next?: string }
 export interface ListLevel { format: string; text: string; start: number; left: number; hanging: number }

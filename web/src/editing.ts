@@ -1,10 +1,13 @@
 import { type Editor, Extension, InputRule } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { CellSelection, selectedRect, TableMap } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { byRole, labels, listLook, listOf, paraCss, runCss } from '../../shared/look.ts'
+import { byRole, isClause, labels, listLook, listOf, paraCss, runCss } from '../../shared/look.ts'
+import { setSpace, type Space } from '../../shared/para.ts'
+import { type Borders, bordersOf, dropCellBorders, lineColor, mergeCells, setBorders, splitCell } from '../../shared/table.ts'
 import { newId } from '../../shared/text.ts'
-import type { Change, Look, Node, Selection } from '../../shared/types.ts'
+import type { Change, Css, Look, Node, Selection } from '../../shared/types.ts'
 
 /* What the editor does beyond what Tiptap brings: lists as Word keeps them, ids, and what is drawn over the text. */
 
@@ -21,20 +24,23 @@ export function paragraphs(state: Pick<EditorState, 'doc' | 'selection'>): { nod
 
 /* Lists */
 
-export function listKind(look: Look, attrs: Record<string, any>): 'bullet' | 'number' | null {
+export type ListKind = 'bullet' | 'number' | 'clause'
+export function listKind(look: Look, attrs: Record<string, any>): ListKind | null {
   const at = listOf(look, attrs)
-  const level = at && listLook(look, at.num)?.levels[at.level]
-  return level ? (level.format === 'bullet' ? 'bullet' : 'number') : null
+  const list = at && listLook(look, at.num), level = list?.levels[at!.level]
+  return level ? (level.format === 'bullet' ? 'bullet' : isClause(list!) ? 'clause' : 'number') : null
 }
 /** A style can put a paragraph in a list by itself, and `0` takes it out. */
 const none = (look: Look, attrs: Record<string, any>) => ({ num: look.styles.find(s => s.id === (attrs.style ?? look.normal))?.num ? '0' : null, level: 0 })
 
-export function toggleList(state: EditorState, tr: Transaction, look: Look, kind: 'bullet' | 'number') {
+export function toggleList(state: EditorState, tr: Transaction, look: Look, kind: ListKind) {
   const list = paragraphs(state)
   if (list.every(p => listKind(look, p.node.attrs) === kind)) { for (const { node, pos } of list) tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...none(look, node.attrs) }); return tr }
   const before = list.length ? state.doc.resolve(list[0].pos).nodeBefore : null
-  const goesOn = before && isParagraph(before) && listKind(look, before.attrs) === kind ? listOf(look, before.attrs)!.num : null
-  const num = goesOn ?? (kind === 'bullet' ? 'bullet' : `number:${newId()}`)
+  let goesOn = before && isParagraph(before) && listKind(look, before.attrs) === kind ? listOf(look, before.attrs)!.num : null
+  // The clauses of a document count together, whatever is between them.
+  if (kind === 'clause') state.doc.descendants(n => { if (!goesOn && isParagraph(n) && listKind(look, n.attrs) === kind) goesOn = listOf(look, n.attrs)!.num; return !goesOn && !isParagraph(n) })
+  const num = goesOn ?? (kind === 'bullet' ? 'bullet' : `${kind}:${newId()}`)
   for (const { node, pos } of list) tr.setNodeMarkup(pos, undefined, { ...node.attrs, num, level: node.attrs.level ?? 0, ppr: drop(node.attrs.ppr, 'ind') })
   return tr
 }
@@ -73,14 +79,75 @@ export function clearFormat(state: EditorState, tr: Transaction) {
   for (const [from, to] of spans) for (const name of [...DRESS, 'underline', 'strike', 'highlight', 'script', 'run']) tr.removeMark(from, to, state.schema.marks[name])
   return tr.setStoredMarks([])
 }
-/** The size and the colour of the text at the cursor, wherever they come from. */
-export function dressAt(state: EditorState, look: Look): { size: number; color: string | null } {
+/** The font, the size and the colour of the text at the cursor, wherever they come from. */
+export function dressAt(state: EditorState, look: Look): { font: string; size: number; color: string | null } {
   const { $from, empty, from } = state.selection
   const marks = state.storedMarks ?? (empty ? $from.marks() : state.doc.nodeAt(from)?.marks ?? $from.marks())
   const own = (name: string) => marks.find(m => m.type.name === name)?.attrs
   const run = runCss(own('run')?.xml ?? '', look.fonts)
   const style = look.styles.find(s => s.id === ($from.parent.attrs.style ?? look.normal))?.css ?? {}
-  return { size: own('size')?.pt ?? run.size ?? style.size ?? look.base.size ?? 11, color: own('color')?.hex ?? run.color ?? style.color ?? look.base.color ?? null }
+  return { font: own('font')?.name ?? run.font ?? style.font ?? look.base.font ?? '', size: own('size')?.pt ?? run.size ?? style.size ?? look.base.size ?? 11, color: own('color')?.hex ?? run.color ?? style.color ?? look.base.color ?? null }
+}
+
+/* Space and indents */
+
+export function setRoom(state: EditorState, tr: Transaction, space: Space) {
+  for (const { node, pos } of paragraphs(state)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, ppr: setSpace(node.attrs.ppr, space) })
+  return tr
+}
+/** The space and the indents at the cursor, wherever they come from. */
+export function roomAt(state: EditorState, look: Look): Css {
+  const { attrs } = paragraphs(state)[0]?.node ?? state.selection.$from.parent
+  return { ...look.base, ...look.styles.find(s => s.id === (attrs.style ?? look.normal))?.css, ...paraCss(attrs.ppr ?? '') }
+}
+
+/* Blocks and tables */
+
+/** Puts blocks after the paragraph of the cursor, or in its place when it is empty. The cursor goes after them, or into the first. */
+export function insertBlocks(state: EditorState, tr: Transaction, blocks: Node[], into = false) {
+  const { $to } = state.selection
+  const p = $to.parent, inText = isParagraph(p)
+  const end = inText ? $to.after() : $to.pos
+  const start = inText && !p.content.size && !p.attrs.sect ? $to.before() : end
+  const made = blocks.map(b => state.schema.nodeFromJSON(b))
+  const next = state.doc.resolve(end).nodeAfter
+  const ready = next && isParagraph(next) && !next.content.size
+  tr.replaceWith(start, end, [...made, ...(ready ? [] : [state.schema.nodes.paragraph.create({ id: newId() })])])
+  const at = into ? start : start + made.reduce((n, b) => n + b.nodeSize, 0)
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1))).scrollIntoView()
+}
+
+/** The table around the cursor and the cell it is in. */
+export function tableAt(state: EditorState) {
+  const { $from } = state.selection
+  let cell: PMNode | null = null
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d)
+    if (node.type.name === 'tableCell') cell ??= node
+    if (node.type.name !== 'table') continue
+    const { tpr, plain } = node.attrs, attrs = cell?.attrs ?? {}
+    return { node, pos: $from.before(d), fill: (attrs.fill ?? null) as string | null, borders: bordersOf(tpr, plain), line: lineColor(tpr),
+      canMerge: state.selection instanceof CellSelection && state.selection.ranges.length > 1, canSplit: attrs.colspan > 1 || attrs.rowspan > 1 }
+  }
+  return null
+}
+export function drawBorders(state: EditorState, tr: Transaction, kind: Borders, color?: string) {
+  const t = tableAt(state)
+  if (!t) return tr
+  tr.setNodeMarkup(t.pos, undefined, { ...t.node.attrs, tpr: setBorders(t.node.attrs.tpr, kind, color), plain: kind === 'none' })
+  t.node.forEach((row, r) => row.forEach((cell, c) => { if (cell.attrs.cpr) tr.setNodeMarkup(t.pos + 1 + r + 1 + c, undefined, { ...cell.attrs, cpr: dropCellBorders(cell.attrs.cpr) }) }))
+  return tr
+}
+/** Merges the selected cells, or splits the one of the cursor. */
+export function joinCells(state: EditorState, tr: Transaction, how: 'merge' | 'split') {
+  const t = tableAt(state)
+  if (!t || !(how === 'merge' ? t.canMerge : t.canSplit)) return tr
+  const { top, left, bottom, right } = selectedRect(state)
+  const table: Node = structuredClone(t.node.toJSON())
+  try { if (how === 'merge') mergeCells(table, top, left, bottom, right); else splitCell(table, top, left, newId) } catch { return tr }
+  const made = state.schema.nodeFromJSON(table), map = TableMap.get(made)
+  tr.replaceWith(t.pos, t.pos + t.node.nodeSize, made)
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(t.pos + 2 + map.map[top * map.width + left])))
 }
 
 /** A new paragraph after Enter: its own page break and the looks of a heading do not go with it. */
@@ -229,6 +296,9 @@ export const Ink = Extension.create<InkOptions>({
       'Mod-Enter': () => editor.commands.insertContent({ type: 'hardBreak', attrs: { kind: 'page' } }),
       'Mod-Shift-8': () => change((s, tr) => toggleList(s, tr, o.look, 'bullet')),
       'Mod-Shift-7': () => change((s, tr) => toggleList(s, tr, o.look, 'number')),
+      'Mod-Shift-9': () => change((s, tr) => toggleList(s, tr, o.look, 'clause')),
+      'Mod-.': () => editor.commands.toggleMark('script', { at: 'super' }),
+      'Mod-,': () => editor.commands.toggleMark('script', { at: 'sub' }),
       'Mod-Alt-0': style('normal'), 'Mod-Alt-1': style('heading 1'), 'Mod-Alt-2': style('heading 2'), 'Mod-Alt-3': style('heading 3'),
       'Mod-k': () => { o.link(); return true },
       'Mod-f': () => { o.find(); return true },
@@ -244,6 +314,7 @@ export const Ink = Extension.create<InkOptions>({
     return [
       rule(/^[-*] $/, (s, tr) => toggleList(s, tr, look, 'bullet')),
       rule(/^1[.)] $/, (s, tr) => toggleList(s, tr, look, 'number')),
+      rule(/^1\.1\.? $/, (s, tr) => { toggleList(s, tr, look, 'clause') }),
       rule(/^(#{1,3}) $/, (s, tr, m) => { const style = byRole(look, `heading ${m[1].length}`); if (style) setStyle(s, tr, look, style.id) }),
     ]
   },

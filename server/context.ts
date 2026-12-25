@@ -1,4 +1,5 @@
 import { labels, listOf } from '../shared/look.ts'
+import { bordersOf } from '../shared/table.ts'
 import { PARTS, readable } from '../shared/text.ts'
 import type { Look, Node, Selection, Snapshot } from '../shared/types.ts'
 import { Paper } from './document.ts'
@@ -13,6 +14,7 @@ const oneLine = (s: string) => s.replace(/\ufffc/g, '').replace(/\n/g, ' ⏎ ')
 export function line(paper: Paper, look: Look, n: Node, marks: ReturnType<typeof labels>, max = Infinity): string {
   const id = n.attrs!.id
   if (n.type === 'locked') return `${id} [locked${n.attrs!.kind === 'contents' ? ', table of contents' : ''}] ${oneLine(n.attrs!.text).slice(0, 200)}`
+  if (n.type === 'table') return `${id} [table, ${n.content!.length} rows, borders: ${bordersOf(n.attrs!.tpr ?? '', n.attrs!.plain) ?? 'mixed'}]`
   const list = listOf(look, n.attrs)
   const kind = paper.listKind(n)?.kind
   const about = [paper.styleName(n.attrs!.style), ...(kind ? [`${kind} level ${list!.level}: ${marks.get(id)?.label ?? ''}`] : []), ...(n.attrs!.align ? [n.attrs!.align] : []), ...paper.traits(id).filter(m => m !== 'run' && m !== 'font' && m !== 'size' && m !== 'color'),
@@ -28,7 +30,7 @@ function part(paper: Paper, look: Look, root: Node, max: number, near: Set<strin
     for (const n of list) {
       if (n.type === 'locked' && n.attrs!.kind === 'mark') continue
       if (n.type !== 'table') { out.push(indent + line(paper, look, n, marks, near.has(n.attrs!.id) ? Infinity : max)); continue }
-      out.push(`${indent}${n.attrs!.id} [table, ${n.content!.length} rows]`)
+      out.push(indent + line(paper, look, n, marks))
       n.content!.forEach((r, i) => {
         // A plain cell goes in the row. One with more in it is opened below.
         const simple = r.content!.every(c => c.content!.length === 1 && c.content![0].type === 'paragraph')

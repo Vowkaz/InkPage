@@ -8,7 +8,7 @@ import { imageView, Ink, marksKey } from './editing.ts'
 import { t } from './lang.ts'
 
 const props = defineProps<{ doc: number; part: Part; content: Node; look: Look; locked: boolean; changes: Change[]; label: string }>()
-const emit = defineEmits<{ change: []; tick: []; focus: []; undo: []; redo: []; link: []; find: []; images: [files: File[], pos?: number] }>()
+const emit = defineEmits<{ change: []; tick: []; focus: []; undo: []; redo: []; link: []; find: []; images: [files: File[], pos?: number]; menu: [at: { x: number; y: number }] }>()
 const host = useTemplateRef('host')
 const editor = shallowRef<Editor>()
 defineExpose({ editor })
@@ -19,7 +19,7 @@ onMounted(() => {
   editor.value = markRaw(new Editor({
     element: host.value!, content: props.content, editable: !props.locked, injectCSS: true,
     extensions: [...list, UndoRedo, Dropcursor.configure({ color: 'var(--carbon)', width: 2 }), Gapcursor, Selection,
-      Ink.configure({ look: props.look, part: props.part, start: props.part === 'body' ? t.value.start : '', gone: t.value.gone, undo: () => emit('undo'), redo: () => emit('redo'), link: () => emit('link'), find: () => emit('find'), images: (f, pos) => emit('images', f, pos) })],
+      Ink.configure({ look: props.look, part: props.part, start: props.part === 'body' ? t.value.start : '', gone: t.value.gone, undo: () => emit('undo'), redo: () => emit('redo'), link: () => emit('link'), find: () => emit('find'), images: (f, pos) => emit('images', f, pos), places: t.value.image.places, menu: at => emit('menu', at) })],
     editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': props.label, spellcheck: 'true' } },
     onUpdate: () => emit('change'), onTransaction: () => emit('tick'), onFocus: () => emit('focus'),
   }))

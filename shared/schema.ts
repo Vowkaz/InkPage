@@ -81,9 +81,10 @@ export function extensions(o: SchemaOptions): AnyExtension[] {
     renderHTML: ({ node, HTMLAttributes }) => ['span', mergeAttributes(HTMLAttributes, { 'data-raw': node.attrs.kind, class: node.attrs.text ? 'raw' : 'unseen' }), node.attrs.text],
   })
 
+  /** `place` is where the person put it. Without one, it is where the file says. */
   const Image = Node.create({
     name: 'image', group: 'inline', inline: true, atom: true, draggable: true,
-    addAttributes: () => ({ ...own('media'), ...own('xml', ''), width: { default: null, parseHTML: (el: HTMLElement) => px(el.getAttribute('width')) }, height: { default: null, parseHTML: (el: HTMLElement) => px(el.getAttribute('height')) },
+    addAttributes: () => ({ ...own('media'), ...own('xml', ''), ...own('place'), width: { default: null, parseHTML: (el: HTMLElement) => px(el.getAttribute('width')) }, height: { default: null, parseHTML: (el: HTMLElement) => px(el.getAttribute('height')) },
       alt: { ...inside('alt'), default: '' } }),
     // Only images of this document: one from another page would be fetched from there every time it opens.
     parseHTML: () => [{ tag: 'img[data-media]', getAttrs: (el: HTMLElement) => (el.getAttribute('data-ink') === o.owner ? null : false) }],

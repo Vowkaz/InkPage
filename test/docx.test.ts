@@ -5,8 +5,9 @@ import { Package } from '../server/docx-xml.ts'
 import { Paper } from '../server/document.ts'
 import { blank } from '../server/template.ts'
 import { labels } from '../shared/look.ts'
+import { PLACES, placeOf, setPlace, spots } from '../shared/image.ts'
 import { setSpace } from '../shared/para.ts'
-import { bordersOf } from '../shared/table.ts'
+import { bordersOf, cellCss, evenColumns, setStand, standOf } from '../shared/table.ts'
 import { readable, walk } from '../shared/text.ts'
 import type { Snapshot } from '../shared/types.ts'
 import { docx, p, picture, PNG, toc } from './docx-files.ts'
@@ -145,4 +146,53 @@ it('writes clauses, fields, signatures and lines, and reads them back', async ()
   const tables = again.snapshot.body.content!.filter(n => n.type === 'table')
   expect(tables.map(t => bordersOf(t.attrs!.tpr, t.attrs!.plain))).toEqual(['none', 'outline'])
   expect(tables[1].content![0].content![0].attrs).toMatchObject({ rowspan: 2, colspan: 1 })
+})
+it('puts a picture where the person says, and leaves alone the one of the file', async () => {
+  const file = await docx(picture + p('End'))
+  for (const place of PLACES) {
+    const { xml, again } = await edit(file, (_, s) => { s.body.content![0].content![0].attrs!.place = place })
+    const attrs = again.snapshot.body.content![0].content![0].attrs!
+    expect(attrs).toMatchObject({ place: null, width: 100, height: 50, alt: 'The logo' })
+    expect(placeOf(attrs)).toBe(place)
+    expect(xml.includes('<wp:anchor')).toBe(place !== 'inline')
+  }
+  // The order that the format asks for.
+  const { xml, out } = await edit(file, (_, s) => { s.body.content![0].content![0].attrs!.place = 'top-right' })
+  expect([.../<wp:anchor.*<\/wp:anchor>/s.exec(xml)![0].matchAll(/<(wp:\w+|a:graphic)[ >/]/g)].map(m => m[1]).filter(n => n !== 'wp:align')).toEqual(['wp:anchor', 'wp:simplePos', 'wp:positionH', 'wp:positionV', 'wp:extent', 'wp:wrapSquare', 'wp:docPr', 'a:graphic'])
+  const kept = await edit(out, (x, s) => { x.replace('End', 'Fim'); s.body.content![0].content!.push({ type: 'text', text: 'beside' }) })
+  expect(kept.xml).toContain(/<wp:anchor.*<\/wp:anchor>/s.exec(xml)![0])
+  const back = await edit(out, (_, s) => { s.body.content![0].content![0].attrs!.place = 'inline' })
+  expect(back.xml).not.toMatch(/wp:anchor|wrapSquare|position[HV]/)
+})
+it('does not name a place it does not have', () => {
+  const at = (h: string, v: string) => ({ xml: `<wp:anchor>${h}${v}<wp:wrapSquare/></wp:anchor>` })
+  expect(placeOf(at('<wp:positionH relativeFrom="page"><wp:posOffset>9</wp:posOffset></wp:positionH>', '<wp:positionV relativeFrom="margin"><wp:align>top</wp:align></wp:positionV>'))).toBeNull()
+  expect(placeOf({ place: 'javascript:', xml: '' })).toBe('inline')
+  expect(setPlace('<w:pict/>', 'left')).toBe('<w:pict/>')
+})
+it('draws a corner only where it is the one of the first page', () => {
+  const page = { width: 595, height: 842, top: 71, bottom: 71, left: 85, right: 85 }
+  const image = (id: string, place: string) => ({ type: 'paragraph', attrs: { id }, content: [{ type: 'image', attrs: { place, xml: '', width: 100, height: 50 } }] })
+  const long = { type: 'paragraph', attrs: { id: 'l' }, content: [{ type: 'text', text: 'word '.repeat(2000) }] }
+  const there = (...content: any[]) => spots({ type: 'doc', content }, page, true).map(s => s.there)
+  expect(there(image('a', 'top-left'), image('b', 'bottom-right'))).toEqual([true, true])
+  expect(there(image('a', 'top-left'), image('b', 'top-left'))).toEqual([true, false])
+  expect(there(image('a', 'top-left'), image('b', 'bottom-right'), long)).toEqual([true, false])
+  expect(there(long, image('a', 'top-left'))).toEqual([false])
+  expect(there({ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [image('a', 'top-left')] }] }] })).toEqual([false])
+  expect(there(image('a', 'left'))).toEqual([false])
+})
+it('aligns the text of a cell and gives columns the same width', async () => {
+  expect(setStand('<w:noWrap/><w:vAlign w:val="bottom"/>', 'center')).toBe('<w:noWrap/><w:vAlign w:val="center"/>')
+  expect(setStand('<w:vAlign w:val="bottom"/>', 'top')).toBe('')
+  expect(cellCss('<w:vAlign w:val="center"/>')).toBe('vertical-align:middle')
+  const cell = (w: number) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${p('a')}</w:tc>`
+  const { xml, again } = await edit(await docx(`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(1500)}${cell(4500)}</w:tr></w:tbl>${p('x')}`), (_, s) => {
+    const table = s.body.content![0]
+    evenColumns(table)
+    const first = table.content![0].content![0]
+    first.attrs!.cpr = setStand(first.attrs!.cpr ?? '', 'bottom')
+  })
+  expect(xml).toContain('<w:gridCol w:w="3000"/><w:gridCol w:w="3000"/>')
+  expect(standOf(again.snapshot.body.content![0].content![0].content![0].attrs!.cpr)).toBe('bottom')
 })

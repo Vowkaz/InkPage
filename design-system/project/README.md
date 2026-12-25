@@ -30,17 +30,31 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o documento foge diss
 
 - Tudo tem canto reto. O que flutua tem borda `ink` e a sombra dura `shadow-float`. Nada mais tem sombra.
 - A folha tem a largura e as margens do arquivo, e rola sem cortes: as páginas exatas só existem no PDF. Uma quebra de página pedida aparece como uma linha tracejada.
-- Em tela larga, a folha abre espaço para a conversa enquanto ela estiver no canto de origem.
+- Fora da tela estreita, a folha abre espaço para a conversa enquanto ela estiver no canto de origem. Até 1180px, a folha perde as margens largas para isso.
 - Até 860px, aparece o documento ou a conversa, um por vez, a folha perde as margens largas e a barra de formatação desliza. Botões têm 32px de altura e campos, 16px de letra, porque o celular dá zoom em campos menores.
 - A conversa é folgada (`space-6` entre pedidos).
 
 ## Barra de formatação
 
-- Tem abas: Início, Inserir e, com o cursor numa tabela, Tabela. Desfazer, Refazer e Localizar ficam ao lado delas, em qualquer aba.
+- Tem abas: Início, Inserir, Tabela e, com uma imagem selecionada, Imagem, que abre sozinha e devolve a aba de antes. Fora de uma tabela, a aba Tabela insere uma e diz como chegar às outras funções. Desfazer, Refazer e Localizar ficam ao lado delas, em qualquer aba.
 - Uma escolha rápida é uma lista (`pick`); o que pede números ou nomes abre um diálogo.
 - Usa os mesmos botões do resto do app: `[ B ]`, `[ 1. ]`, `[ Link ]`. O que está ligado no texto fica em `carbon-wash`.
-- Um botão com símbolo tem sempre nome acessível e dica. Os de tabela e de imagem só aparecem quando servem.
+- Um botão com símbolo tem sempre nome acessível e dica. A dica mostra o atalho, se houver (`web/src/keys.ts`).
+- A barra não muda de altura sozinha: a página não pode pular quando a pessoa clica numa imagem.
+- `Alt+F10` leva do texto à barra.
 - Clicar nela nunca tira a seleção do texto.
+
+## Menu do botão direito
+
+- Abre com o botão direito, `Shift+F10` ou a tecla de menu, sobre imagem, tabela, link ou texto selecionado (`web/src/ContextMenu.vue`). Tudo que está nele também está na barra ou tem atalho.
+- Com o cursor solto no texto fica o menu do navegador, que corrige a ortografia. `Shift` + botão direito abre o do navegador em qualquer lugar.
+- As setas andam, `Enter` escolhe e `Esc` volta ao texto. O que não serve ali fica apagado e diz por quê.
+
+## Imagens
+
+- Têm uma alça em cada canto e sete posições: na linha, à esquerda ou à direita com texto ao redor, e os quatro cantos da página, dentro das margens.
+- Um canto só é desenhado no lugar quando é, por estimativa, o da primeira página. Nas outras, a imagem fica ao lado do parágrafo com uma etiqueta que diz para onde ela vai no Word e no PDF.
+- Em tabela, cabeçalho e rodapé não há cantos: ali, esquerda e direita já resolvem.
 
 ## O que o app não edita
 

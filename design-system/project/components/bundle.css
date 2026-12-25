@@ -27,7 +27,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* The page: a sheet with the measures and the margins of the file, over the frame */
 .desktop { position: relative; overflow: auto; padding: var(--space-6) var(--space-4); background: var(--frame); overscroll-behavior: contain; }
 /* The conversation takes the right side until somebody moves it, so the page makes room. */
-@media (min-width: 1260px) { .shell:has(.chat.docked) .desktop { padding-right: 440px; } }
+@media (min-width: 861px) { .shell:has(.chat.docked) .desktop { padding-right: 440px; } }
+/* With less room for the sheet, its margins go first, so that the lines keep a length that can be read. */
+@media (min-width: 861px) and (max-width: 1180px) { .shell:has(.chat.docked) .paper { --left: var(--space-6) !important; --right: var(--space-6) !important; } }
 .paper { display: grid; grid-template-rows: minmax(var(--top), auto) 1fr minmax(var(--bottom), auto); width: var(--w); max-width: 100%; min-height: var(--h); margin: 0 auto; border: 1px solid var(--edge); background: var(--sheet); color: var(--ink); }
 .part { min-width: 0; padding: 0 var(--right) 0 var(--left); }
 .part.header { padding-top: 34pt; padding-bottom: 12pt; }
@@ -85,9 +87,40 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .paper .image { position: relative; display: inline-block; max-width: 100%; text-indent: 0; vertical-align: bottom; line-height: 0; }
 .paper .image img { max-width: 100%; }
 .paper .image.broken img { min-width: 120px; min-height: 40px; border: 1px dashed var(--edge); font: 400 13px/18px var(--font-mono); }
-.paper .pull { display: none; position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border: 2px solid var(--sheet); background: var(--carbon); cursor: nwse-resize; touch-action: none; }
+.paper .pull { display: none; position: absolute; width: 16px; height: 16px; border: 2px solid var(--sheet); background: var(--carbon); touch-action: none; }
+.paper .pull:is(.nw, .ne) { top: -8px; }
+.paper .pull:is(.sw, .se) { bottom: -8px; }
+.paper .pull:is(.nw, .sw) { left: -8px; }
+.paper .pull:is(.ne, .se) { right: -8px; }
+.paper .pull:is(.nw, .se) { cursor: nwse-resize; }
+.paper .pull:is(.ne, .sw) { cursor: nesw-resize; }
 .paper .image.ProseMirror-selectednode .pull { display: block; }
-.paper [contenteditable=false] .pull { display: none !important; }
+.paper .tiptap[contenteditable=false] .pull { display: none; }
+/* An image out of the line: beside the text, or in a corner between the margins, where `hold` keeps its room. */
+.paper .image.left, .paper .hold:is(.top-left, .bottom-left) { float: left; margin: 0 9pt 6pt 0; }
+.paper .image.right, .paper .hold:is(.top-right, .bottom-right) { float: right; margin: 0 0 6pt 9pt; }
+.paper .image.corner { position: absolute; z-index: 1; }
+.paper .image.corner:is(.top-left, .top-right) { top: 0; }
+.paper .image.corner:is(.bottom-left, .bottom-right) { bottom: 0; }
+.paper .image.corner:is(.top-left, .bottom-left) { left: 0; }
+.paper .image.corner:is(.top-right, .bottom-right) { right: 0; }
+.paper .hold { max-width: 100%; user-select: none; }
+.paper .hold.below { clear: both; }
+/* A corner of a page that the screen cannot point at is said in words. */
+.paper .image[data-tag]::after { content: '[' attr(data-tag) ']'; display: block; padding: 2px var(--space-1); background: var(--frame); color: var(--ink-soft); font: 400 13px/18px var(--font-mono); white-space: normal; }
+
+.context { position: fixed; z-index: 30; min-width: 240px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: var(--space-1); overflow-y: auto; border: 1px solid var(--ink); border-radius: var(--radius-2); background: var(--sheet); box-shadow: var(--shadow-float); }
+.context [role=group] + [role=group] { margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px dashed var(--rule); }
+.context button { display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: 28px; padding: 2px var(--space-2); border: 0; background: none; font: 550 14px/20px var(--font-mono); text-align: left; cursor: pointer; }
+.context button::before { content: '-' / ''; margin-right: calc(1ch - var(--space-4)); }
+.context button[aria-checked]::before { content: '[ ]' / ''; white-space: pre; }
+.context button[aria-checked=true]::before { content: '[x]' / ''; }
+.context span { flex: 1; }
+.context kbd { color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+.context button[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
+.context button:not([aria-disabled=true]):is(:hover, :focus-visible) { outline: none; background: var(--ink); color: var(--sheet); }
+.context button:not([aria-disabled=true]):is(:hover, :focus-visible) kbd { color: inherit; }
+@media (max-width: 860px) { .context button { min-height: 36px; } }
 
 /* Formatting. What is on has the wash of the selection. */
 .toolbar { min-width: 0; }
@@ -98,6 +131,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tools fieldset { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tools fieldset:disabled { opacity: .5; }
 .tools .pick { min-height: 32px; max-width: 170px; padding: 0 var(--space-1); background: transparent; field-sizing: content; }
+.tools .pick.place { max-width: 300px; }
+.tools .hint { align-self: center; padding: 0 var(--space-2); color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+.tools .measure { display: flex; align-items: center; gap: var(--space-2); font: 550 14px/20px var(--font-mono); white-space: nowrap; }
+.tools .measure .field { width: 84px; min-height: 32px; margin: 0; }
 .tool { min-height: 32px; }
 .tool[aria-pressed=true] { background: var(--carbon-wash); }
 .tool.bold span { font-weight: 800; }
@@ -232,7 +269,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .switch { grid-area: 3 / 1; display: grid; grid-template-columns: 1fr 1fr; background: var(--frame); border-top: 1px solid var(--rule); }
   .switch .tab:last-child { border-right: 0; }
   .switch .tab[aria-current=true] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 3px 0 var(--carbon); }
-  .tabbar { height: 36px; }
+  /* A bar to slide would cover the names. A tab cut at the edge tells that there are more. */
+  .tabbar { height: 36px; scrollbar-width: none; }
   .btn, .pick { min-height: 32px; }
   .btn, .tab { font-size: 13px; }
   .wide { display: none; }
@@ -243,7 +281,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .paper .tableWrapper { overflow-x: auto; }
   .paper { --left: 20px !important; --right: 20px !important; min-height: 100%; border: 0; }
   /* One row that slides, so that the text keeps the room. */
-  .tools { padding: 4px var(--space-2); overflow-x: auto; }
+  .tools { padding: 4px var(--space-2); overflow-x: auto; scrollbar-width: thin; }
   .tools fieldset { flex: none; flex-wrap: nowrap; }
   .tools .pick { max-width: 130px; }
   .toolbar .tab { padding: 0 var(--space-2); }

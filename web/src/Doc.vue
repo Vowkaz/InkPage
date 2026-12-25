@@ -8,11 +8,13 @@ import { newId, PARTS } from '../../shared/text.ts'
 import type { Change, DocContent, DocState, Node, Part, Revision, ServerEvent, Snapshot } from '../../shared/types.ts'
 import { api, ApiError, download } from './api.ts'
 import Chat from './Chat.vue'
+import ContextMenu from './ContextMenu.vue'
 import { address, countWords, run, selected } from './editing.ts'
 import Dialogs from './Dialogs.vue'
 import Editor from './Editor.vue'
 import FindBar from './FindBar.vue'
 import LangButton from './LangButton.vue'
+import { keysOf } from './keys.ts'
 import { fromServer, t, when } from './lang.ts'
 import { prepare } from './picture.ts'
 import PixelSprite from './PixelSprite.vue'
@@ -191,6 +193,7 @@ onBeforeUnmount(() => {
 function leaving(e: BeforeUnloadEvent) { if (dirty.value) { e.preventDefault(); void save() } }
 function hidden() { if (document.hidden) void save() }
 function keys(e: KeyboardEvent) {
+  if (e.key === 'F10' && e.altKey && pane.value === 'page' && !document.querySelector('dialog[open]')) { e.preventDefault(); toolbar.value?.focus(); return }
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return
   if (e.key.toLowerCase() === 's') { e.preventDefault(); void save() }
   if (e.key.toLowerCase() === 'f' && pane.value === 'page') { e.preventDefault(); find() }
@@ -299,6 +302,28 @@ const images = (files: File[], pos?: number) => busy.value ? undefined : attempt
     if (pos === undefined) e.chain().focus().insertContent(node).run(); else e.chain().focus().insertContentAt(pos, node).run()
   }
 })
+
+/* The menu of the right button */
+
+const menuAt = ref<{ x: number; y: number } | null>(null)
+watch([busy, epoch, pane], () => { menuAt.value = null })
+/** The browser may ask the person first, and some never let a page read what was copied. */
+async function paste() {
+  const e = editor.value!
+  try {
+    e.view.focus()
+    const items = await navigator.clipboard.read()
+    if (e.isDestroyed || busy.value) return
+    const as = async (type: string) => { const i = items.find(x => x.types.includes(type)); return i && (await i.getType(type)).text() }
+    const html = await as('text/html'), plain = html ? '' : await as('text/plain')
+    if (html) e.view.pasteHTML(html)
+    else if (plain) e.view.pasteText(plain)
+    else {
+      const files = await Promise.all(items.flatMap(i => i.types.filter(k => k.startsWith('image/')).map(async k => new File([await i.getType(k)], 'image', { type: k }))))
+      if (files.length) await images(files)
+    }
+  } catch { error.value = t.value.menu.noPaste(keysOf('paste')) }
+}
 function pick(e: Event) { const input = e.target as HTMLInputElement; void images([...(input.files ?? [])]); input.value = '' }
 const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
 function over(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); dropping.value = true } }
@@ -371,14 +396,14 @@ const label = (p: Part) => (p === 'body' ? t.value.page : t.value[p])
       </div>
     </header>
     <main class="sheetpane">
-      <Toolbar ref="toolbar" :editor :tick :look="content.look" :locked="busy" :used :can-undo :can-redo @undo="undo" @redo="redo" @table="dialogs!.table()" @space="dialogs!.space()" @sign="dialogs!.sign()" @page-number="pageNumber" @link="askLink" @image="picker!.click()" @find="find" />
+      <Toolbar ref="toolbar" :editor :tick :look="content.look" :part="active" :locked="busy" :used :can-undo :can-redo @undo="undo" @redo="redo" @table="dialogs!.table()" @space="dialogs!.space()" @sign="dialogs!.sign()" @page-number="pageNumber" @link="askLink" @image="picker!.click()" @find="find" />
       <FindBar v-if="showFind" ref="findBar" :editors="stable" :tick :locked="busy" :first="wanted" @close="endFind" />
       <div ref="scroller" class="desktop">
         <component :is="'style'">{{ sheet }}</component>
         <article :key="epoch" class="paper" :class="{ dark, plainsheet: !dark }" :style="size">
           <template v-for="p in (['header', 'body', 'footer'] as const)" :key="p">
             <Editor v-if="p === 'body' || shown[p]" :ref="setPart(p)" :doc="id" :part="p" :content="p === 'body' ? content.body : shown[p]!" :look="content.look" :locked="busy" :changes :label="label(p)"
-              @change="changed" @tick="tick++" @focus="active = p; been = true" @undo="undo" @redo="redo" @link="askLink" @find="find" @images="images" />
+              @change="changed" @tick="tick++" @focus="active = p; been = true" @undo="undo" @redo="redo" @link="askLink" @find="find" @images="images" @menu="menuAt = $event" />
             <div v-else class="part none" :class="p"><button type="button" class="btn quiet" :disabled="busy" @click="open(p)">+ {{ t[p] }}</button></div>
           </template>
         </article>
@@ -401,6 +426,7 @@ const label = (p: Part) => (p === 'body' ? t.value.page : t.value[p])
       </ul>
     </dialog>
     <Dialogs ref="dialogs" :editor :look="content.look" @table="toolbar!.open('table')" />
+    <ContextMenu v-if="menuAt && editor" :key="`${menuAt.x} ${menuAt.y}`" :editor :look="content.look" :part="active" :at="menuAt" @close="menuAt = null" @link="askLink" @paste="paste" @describe="toolbar!.describe()" />
     <dialog ref="linkBox" aria-labelledby="link-title">
       <header><h2 id="link-title" class="rule">{{ t.linkTitle }}</h2></header>
       <form class="body" @submit.prevent="saveLink">

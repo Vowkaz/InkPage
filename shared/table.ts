@@ -15,11 +15,21 @@ export function tableCss(tpr: string): string {
   const all = sides(tpr)
   return all?.some(([, v]) => v !== 'none') ? all.map(([s, v]) => `--b-${s}:${v === 'none' && s.startsWith('inside') ? '1px dotted var(--rule)' : v}`).join(';') : ''
 }
-/** The lines a cell has of its own, which win over those of the table. */
+/** Where the text of a cell stands in it. */
+export const STANDS = ['top', 'center', 'bottom'] as const
+export type Stand = typeof STANDS[number]
+const STAND = /<w:vAlign\b[^>]*\/>/g
+export const standOf = (cpr: string): Stand => STANDS.find(s => cpr.match(STAND)?.[0].includes(`"${s}"`)) ?? 'top'
+export const setStand = (cpr: string, to: Stand): string => cpr.replace(STAND, '') + (to === 'top' ? '' : `<w:vAlign w:val="${to}"/>`)
+
+/** The lines a cell has of its own, which win over those of the table, and where its text stands. */
 export function cellCss(cpr: string): string {
+  const stand = standOf(cpr), at = stand === 'top' ? [] : [`vertical-align:${stand === 'center' ? 'middle' : stand}`]
   const own = /<w:tcBorders>.*?<\/w:tcBorders>/s.exec(cpr)?.[0]
-  if (!own) return ''
-  return (['top', 'left', 'bottom', 'right'] as const).flatMap(s => { const v = borderCss(find(own, s)); return v ? [`border-${s}:${v === 'none' ? 'hidden' : v}`] : [] }).join(';')
+  return [...at, ...(own ? cellLines(own) : [])].join(';')
+}
+function cellLines(own: string): string[] {
+  return (['top', 'left', 'bottom', 'right'] as const).flatMap(s => { const v = borderCss(find(own, s)); return v ? [`border-${s}:${v === 'none' ? 'hidden' : v}`] : [] })
 }
 /** Which lines a table has, for the toolbar. Null is a mix that has no name here. */
 export function bordersOf(tpr: string, plain: boolean): Borders | null {
@@ -49,6 +59,18 @@ export function grid(rows: Node[], row: number): { cell: Node; own: boolean }[] 
     }
   }
   return Array.from(lines[row], x => x ?? { cell: { type: 'tableCell', attrs: {}, content: [] }, own: true })
+}
+
+/** Gives every column the same width, in place. The table stays as wide as it is. */
+export function evenColumns(t: Node) {
+  const rows = t.content!
+  const lines = rows.map((_, r) => grid(rows, r))
+  const columns = Math.max(...lines.map(l => l.length))
+  const widths: number[] = []
+  for (const line of lines) line.forEach(({ cell }, at) => { if (line[at - 1]?.cell !== cell) cell.attrs?.colwidth?.forEach((w: number, i: number) => { if (w) widths[at + i] ??= w }) })
+  const known = widths.filter(Boolean)
+  const each = known.length === columns ? Math.round(known.reduce((a, b) => a + b, 0) / columns) : 0
+  for (const row of rows) for (const cell of row.content!) cell.attrs = { ...cell.attrs, colwidth: each ? Array(cell.attrs?.colspan ?? 1).fill(each) : null }
 }
 
 const blank = (n: Node) => !n.content?.some(p => p.type !== 'paragraph' || p.content?.length)

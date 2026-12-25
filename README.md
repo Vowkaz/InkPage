@@ -23,6 +23,8 @@ The code goes to `~/inkpage`. On Linux with systemd, InkPage also starts right a
 - **Two ways to start:** open a `.docx`, or begin with a blank page and write it yourself or ask Claude for the first draft.
 - **Changes by request:** write, shorten, correct, reorganise, format. You can also just ask a question about the document. Select a passage to have the request apply only to it.
 - **Editing by hand:** headings, fonts, colours, lists, links, alignment, spacing and indents, images, header and footer, find and replace. It saves by itself.
+- **Images:** pull a corner or type the width, keep it in the line, wrap text around it, or put it in a corner of the page.
+- **Right button:** a menu for images, tables, links and selected text, also with Shift+F10. Hold Shift for the menu of the browser.
 - **Contracts and letters:** clauses numbered 1., 1.1., 1.1.1., places to sign, "Page X of Y", and tables with merged cells, fills and borders.
 - **See what changed:** new text is yellow, and `[-]` shows what was removed.
 - **Undo:** every change goes into the history, yours or Claude's. It keeps the last 200 versions.

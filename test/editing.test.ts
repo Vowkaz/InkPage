@@ -1,13 +1,13 @@
 import { getSchema } from '@tiptap/core'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
-import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { expect, it } from 'vitest'
 import { readDocx } from '../server/docx-read.ts'
 import { Package } from '../server/docx-xml.ts'
 import { blank } from '../server/template.ts'
 import { extensions } from '../shared/schema.ts'
 import type { Node } from '../shared/types.ts'
-import { address, afterSplit, clearFormat, countWords, drawBorders, drawChanges, insertBlocks, joinCells, listKind, roomAt, search, selected, setRoom, setStyle, tableAt, shiftLevel, toggleList, uniqueIds } from '../web/src/editing.ts'
+import { address, afterSplit, clearFormat, countWords, drawBorders, drawChanges, drawPlaces, evenTable, imageAt, insertBlocks, joinCells, listKind, roomAt, scaled, search, selected, setImage, setRoom, setStyle, standCells, tableAt, shiftLevel, toggleList, uniqueIds } from '../web/src/editing.ts'
 
 const { look } = await readDocx(await Package.open(await blank()))
 const schema = getSchema(extensions({ media: p => p, owner: '', look: () => look }))
@@ -113,4 +113,29 @@ it('merges, splits and draws the lines of a table', () => {
   s = s.apply(drawBorders(s, s.tr, 'outline', '#112233'))
   expect(tableAt(s)).toMatchObject({ borders: 'outline', line: '#112233' })
   s.doc.firstChild!.descendants(n => { if (n.type.name === 'tableCell') expect(n.attrs.cpr).toBe('') })
+})
+it('changes an image and keeps it selected', () => {
+  const image = { type: 'image', attrs: { media: 'a', width: 200, height: 100 } }
+  let s = state([{ type: 'paragraph', attrs: { id: 'a' }, content: [{ type: 'text', text: 'Hi' }, image] } as Node])
+  s = s.apply(s.tr.setSelection(NodeSelection.create(s.doc, 3)))
+  s = s.apply(setImage(s, s.tr, { ...scaled(imageAt(s)!.node, 100), place: 'left' }))
+  expect(imageAt(s)).toMatchObject({ pos: 3, node: { attrs: { width: 100, height: 50, place: 'left', media: 'a' } } })
+  const names = { 'top-left': 'Corner' }
+  expect(drawPlaces(s.doc, look, true, names).find()).toMatchObject([{ from: 3, to: 4 }])
+  s = s.apply(setImage(s, s.tr, { place: 'top-left' }))
+  // The image, and the room kept for it at the start.
+  expect(drawPlaces(s.doc, look, true, names).find().map(d => d.from).sort()).toEqual([0, 3])
+  expect(drawPlaces(s.doc, look, false, names).find()).toHaveLength(1)
+  expect(drawPlaces(state([p('a', 'Hi')]).doc, look, true, names).find()).toEqual([])
+})
+it('aligns the selected cells, and evens the columns', () => {
+  const cell = (id: string, w: number) => ({ type: 'tableCell', attrs: { colwidth: [w], cpr: '<w:noWrap/>' }, content: [p(id, id)] })
+  let s = state([{ type: 'table', attrs: { id: 't' }, content: [{ type: 'tableRow', content: [cell('a', 100), cell('b', 300)] }] }, p('z', 'end')], 4)
+  const cells = () => s.doc.firstChild!.firstChild!.children.map(c => c.attrs)
+  s = s.apply(standCells(s, s.tr, 'center'))
+  expect(cells().map(c => c.cpr)).toEqual(['<w:noWrap/><w:vAlign w:val="center"/>', '<w:noWrap/>'])
+  expect(tableAt(s)!.stand).toBe('center')
+  s = s.apply(evenTable(s, s.tr))
+  expect(cells().map(c => c.colwidth)).toEqual([[200], [200]])
+  expect(s.selection.$from.parent.textContent).toBe('a')
 })

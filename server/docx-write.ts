@@ -3,6 +3,7 @@ import { BUILT_IN, HYPERLINK, isClause, listLook, madeHere } from '../shared/loo
 import { grid } from '../shared/table.ts'
 import { blocksOf, PARTS } from '../shared/text.ts'
 import type { Look, Mark, Node, Part, Snapshot } from '../shared/types.ts'
+import { placeOf, setPlace } from '../shared/image.ts'
 import { canon, extension, freeId, IMAGES, type Opened, readDocx, type Source } from './docx-read.ts'
 import { elements, escape, fromPieces, isW, kid, kids, Package, parseXml, piece, prefixes, R, toXml, val, W } from './docx-xml.ts'
 
@@ -129,6 +130,9 @@ class Writer {
 
   private async image(n: Node): Promise<string> {
     const { media, xml, width, height, alt } = n.attrs!
+    const place = placeOf(n.attrs!)
+    // The place the file gives is left as it was written there.
+    const placed = (drawing: string) => (place && place !== placeOf({ xml: drawing }) ? setPlace(drawing, place) : drawing)
     let path: string = media
     if (!this.pkg.has(path)) {
       const data = /^[0-9a-f]{64}\.\w+$/.test(path) && this.media(path)
@@ -145,12 +149,12 @@ class Writer {
       // Pixels are rounder than the units of the file, so a size nobody changed is left alone.
       const resized = was('cx') !== width || was('cy') !== height
       const size = (k: string, v: number) => (s: string) => s.replace(new RegExp(` ${k}="\\d+"`), ` ${k}="${v}"`)
-      return kept.replace(/ r:embed="[^"]*"/, ` r:embed="${id}"`).replace(/<wp:extent [^>]*>|<a:ext (?=[^>]*c[xy]=)[^>]*>/g, (m: string) => resized ? size('cy', cy)(size('cx', cx)(m)) : m)
+      return placed(kept).replace(/ r:embed="[^"]*"/, ` r:embed="${id}"`).replace(/<wp:extent [^>]*>|<a:ext (?=[^>]*c[xy]=)[^>]*>/g, (m: string) => resized ? size('cy', cy)(size('cx', cx)(m)) : m)
         // The description can be anywhere among the attributes, and twice would break the file.
         .replace(/<wp:docPr (?:[^>"]|"[^"]*")*>/, (tag: string) => (/ descr="/.test(tag) ? tag.replace(/ descr="[^"]*"/, () => ` descr="${escape(alt ?? '')}"`) : alt ? tag.replace('<wp:docPr', () => `<wp:docPr descr="${escape(alt)}"`) : tag))
     }
     const key = parseInt(id.replace(/\D/g, '') || '1', 10) + 9000
-    return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${key}" name="Image ${key}"${alt ? ` descr="${escape(alt)}"` : ''}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${key}" name="Image ${key}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
+    return placed(`<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${key}" name="Image ${key}"${alt ? ` descr="${escape(alt)}"` : ''}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${key}" name="Image ${key}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`)
   }
 
   private async table(n: Node): Promise<string> {

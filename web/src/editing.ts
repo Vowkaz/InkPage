@@ -1,11 +1,12 @@
 import { type Editor, Extension, InputRule } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { type EditorState, Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { CellSelection, selectedRect, TableMap } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { isCorner, placeOf, spots } from '../../shared/image.ts'
 import { byRole, isClause, labels, listLook, listOf, paraCss, runCss } from '../../shared/look.ts'
 import { setSpace, type Space } from '../../shared/para.ts'
-import { type Borders, bordersOf, dropCellBorders, lineColor, mergeCells, setBorders, splitCell } from '../../shared/table.ts'
+import { type Borders, bordersOf, dropCellBorders, evenColumns, lineColor, mergeCells, setBorders, setStand, splitCell, type Stand, standOf } from '../../shared/table.ts'
 import { newId } from '../../shared/text.ts'
 import type { Change, Css, Look, Node, Selection } from '../../shared/types.ts'
 
@@ -126,7 +127,7 @@ export function tableAt(state: EditorState) {
     if (node.type.name === 'tableCell') cell ??= node
     if (node.type.name !== 'table') continue
     const { tpr, plain } = node.attrs, attrs = cell?.attrs ?? {}
-    return { node, pos: $from.before(d), fill: (attrs.fill ?? null) as string | null, borders: bordersOf(tpr, plain), line: lineColor(tpr),
+    return { node, pos: $from.before(d), fill: (attrs.fill ?? null) as string | null, borders: bordersOf(tpr, plain), line: lineColor(tpr), stand: standOf(attrs.cpr ?? ''),
       canMerge: state.selection instanceof CellSelection && state.selection.ranges.length > 1, canSplit: attrs.colspan > 1 || attrs.rowspan > 1 }
   }
   return null
@@ -148,6 +149,41 @@ export function joinCells(state: EditorState, tr: Transaction, how: 'merge' | 's
   const made = state.schema.nodeFromJSON(table), map = TableMap.get(made)
   tr.replaceWith(t.pos, t.pos + t.node.nodeSize, made)
   return tr.setSelection(TextSelection.near(tr.doc.resolve(t.pos + 2 + map.map[top * map.width + left])))
+}
+
+/** Where the text stands in the selected cells, or in the one of the cursor. */
+export function standCells(state: EditorState, tr: Transaction, to: Stand) {
+  const set = (cell: PMNode, pos: number) => { tr.setNodeAttribute(pos, 'cpr', setStand(cell.attrs.cpr ?? '', to)) }
+  if (state.selection instanceof CellSelection) { state.selection.forEachCell(set); return tr }
+  const { $from } = state.selection
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === 'tableCell') { set($from.node(d), $from.before(d)); break }
+  return tr
+}
+export function evenTable(state: EditorState, tr: Transaction) {
+  const t = tableAt(state)
+  if (!t) return tr
+  const table: Node = structuredClone(t.node.toJSON())
+  evenColumns(table)
+  t.node.forEach((row, r, i) => row.forEach((_, c, j) => { tr.setNodeAttribute(t.pos + 1 + r + 1 + c, 'colwidth', table.content![i].content![j].attrs!.colwidth) }))
+  return tr
+}
+
+/* Images */
+
+export function imageAt(state: EditorState): { node: PMNode; pos: number } | null {
+  const s = state.selection
+  return s instanceof NodeSelection && s.node.type.name === 'image' ? { node: s.node, pos: s.from } : null
+}
+/** Changes the selected image, which stays selected. */
+export function setImage(state: EditorState, tr: Transaction, attrs: Record<string, unknown>) {
+  const image = imageAt(state)
+  if (image) for (const [k, v] of Object.entries(attrs)) tr.setNodeAttribute(image.pos, k, v)
+  return tr
+}
+/** A size with this width and the shape the image has now. */
+export const scaled = (n: { attrs: Record<string, any> }, width: number) => {
+  const w = Math.max(16, Math.min(2100, Math.round(width)))
+  return { width: w, height: Math.max(1, Math.round(w * (n.attrs.height || n.attrs.width || 1) / (n.attrs.width || 1))) }
 }
 
 /** A new paragraph after Enter: its own page break and the looks of a heading do not go with it. */
@@ -202,6 +238,42 @@ function drawLabels(doc: PMNode, look: Look, start: string): DecorationSet {
   })
   const only = doc.childCount === 1 && doc.firstChild!
   if (start && only && isParagraph(only) && !only.content.size) out.push(Decoration.node(0, only.nodeSize, { class: 'blank', 'data-start': start }))
+  return DecorationSet.create(doc, out)
+}
+
+/** Images beside the text or in a corner. The space of one in a corner is kept, so that the text goes around it. */
+export function drawPlaces(doc: PMNode, look: Look, corners: boolean, names: Record<string, string>): DecorationSet {
+  const at = new Map<string, number>()
+  let any = false
+  doc.descendants((node, pos) => {
+    if (isParagraph(node)) at.set(node.attrs.id, pos)
+    if (node.type.name === 'image' && placeOf(node.attrs) !== 'inline') any = true
+    return true
+  })
+  if (!any) return DecorationSet.empty
+  const out: Decoration[] = []
+  const room = (look.page.width - look.page.left - look.page.right) * 4 / 3
+  let below = 0
+  const hold = (pos: number, side: number, css: string, name: string) => out.push(Decoration.widget(pos, () => {
+    const el = document.createElement('div')
+    el.className = `hold ${name}`
+    el.contentEditable = 'false'
+    el.style.cssText = css
+    return el
+  }, { side, ignoreSelection: true, key: `${name}-${css}` }))
+  for (const { id, index, place, there } of spots(doc.toJSON(), look.page, corners)) {
+    const start = at.get(id)
+    if (start === undefined) continue
+    const p = doc.nodeAt(start)!
+    let pos = start + 1
+    for (let i = 0; i < index; i++) pos += p.child(i).nodeSize
+    const { width, height } = p.child(index).attrs
+    const w = Math.min(width ?? 300, room), h = Math.round((height ?? 200) * w / (width ?? 300))
+    out.push(Decoration.node(pos, pos + 1, there ? { class: `corner ${place}` } : { class: `beside ${place.endsWith('left') ? 'left' : 'right'}`, ...(corners && isCorner(place) && { 'data-tag': names[place] }) }))
+    if (there && place.startsWith('top')) hold(0, -10, `width:${w}px;height:${h}px`, place)
+    else if (there) below = Math.max(below, h)
+  }
+  if (below) hold(doc.content.size, 10, `height:${below}px`, 'below')
   return DecorationSet.create(doc, out)
 }
 
@@ -264,6 +336,10 @@ export interface InkOptions {
   link: () => void
   find: () => void
   images: (files: File[], pos?: number) => void
+  /** The names of the places of an image. */
+  places: Record<string, string>
+  /** Opens the menu of what is selected. */
+  menu: (at: { x: number; y: number }) => void
 }
 const pictures = (d: DataTransfer | null) => [...(d?.files ?? [])].filter(f => f.type.startsWith('image/'))
 
@@ -320,10 +396,21 @@ export const Ink = Extension.create<InkOptions>({
   },
   addProseMirrorPlugins() {
     const o = this.options
-    const labelsKey = new PluginKey<DecorationSet>('labels')
+    const labelsKey = new PluginKey<DecorationSet>('labels'), placesKey = new PluginKey<DecorationSet>('places')
+    const places = (doc: PMNode) => drawPlaces(doc, o.look, o.part === 'body', o.places)
+    /** The menu of the app. Without anything it is about, the one of the browser stays, which corrects the spelling. */
+    const menu = (view: EditorView, e: Event, at?: { x: number; y: number }) => {
+      const s = view.state
+      if (s.selection.empty && !imageAt(s) && !tableAt(s) && !linkAt(s)) return false
+      e.preventDefault()
+      const { left, bottom } = view.coordsAtPos(s.selection.from)
+      o.menu(at ?? { x: left, y: bottom })
+      return true
+    }
     return [
       new Plugin({ appendTransaction: (trs, _, state) => (trs.some(t => t.docChanged) ? uniqueIds(state) : null) }),
       new Plugin<DecorationSet>({ key: labelsKey, state: { init: (_, s) => drawLabels(s.doc, o.look, o.start), apply: (tr, old) => (tr.docChanged ? drawLabels(tr.doc, o.look, o.start) : old) }, props: { decorations: s => labelsKey.getState(s) } }),
+      new Plugin<DecorationSet>({ key: placesKey, state: { init: (_, s) => places(s.doc), apply: (tr, old) => (tr.docChanged ? places(tr.doc) : old) }, props: { decorations: s => placesKey.getState(s) } }),
       new Plugin<DecorationSet>({ key: marksKey, state: { init: () => DecorationSet.empty, apply: (tr, old) => { const c: Change[] | undefined = tr.getMeta(marksKey); return c ? drawChanges(tr.doc, c, o.part, o.gone) : old.map(tr.mapping, tr.doc) } }, props: { decorations: s => marksKey.getState(s) } }),
       new Plugin({
         key: findKey,
@@ -333,6 +420,7 @@ export const Ink = Extension.create<InkOptions>({
       new Plugin({ props: {
         // The history of the page, which goes on where the one of the editor ends.
         handleKeyDown: (view, e) => {
+          if (view.editable && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return menu(view, e)
           if (!(e.ctrlKey || e.metaKey) || e.altKey || !view.editable) return false
           const k = e.key.toLowerCase()
           if (k !== 'z' && k !== 'y') return false
@@ -342,6 +430,17 @@ export const Ink = Extension.create<InkOptions>({
         },
         handlePaste: (_, e) => { const files = pictures(e.clipboardData); if (!files.length || e.clipboardData?.types.includes('text/html')) return false; o.images(files); return true },
         handleDrop: (view, e, _slice, moved) => { const files = pictures(e.dataTransfer); if (moved || !files.length) return false; o.images(files, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos); return true },
+        handleDOMEvents: {
+          // The browser would move the cursor, and what is selected is what the menu is for.
+          mousedown: (view, e) => { if (e.button !== 2 || !inSelection(view, e)) return false; e.preventDefault(); return true },
+          contextmenu: (view, e) => {
+            const mouse = e.button === 2
+            // Shift asks for the menu of the browser. It also comes with Shift+F10, which is not the mouse.
+            if (!view.editable || (mouse && e.shiftKey)) return false
+            if (mouse) aim(view, e)
+            return menu(view, e, mouse ? { x: e.clientX, y: e.clientY } : undefined)
+          },
+        },
         // Web pages put a paragraph inside each item of a list, and a paragraph here is the item.
         transformPastedHTML: html => {
           const d = new DOMParser().parseFromString(html, 'text/html')
@@ -353,14 +452,29 @@ export const Ink = Extension.create<InkOptions>({
   },
 })
 
-/** An image with a corner to pull. */
+export const linkAt = (state: EditorState) => state.selection.$from.marks().find(m => m.type.name === 'link') ?? null
+function inSelection(view: EditorView, e: MouseEvent): boolean {
+  const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+  const { ranges, empty } = view.state.selection
+  return !empty && pos !== undefined && ranges.some(r => r.$from.pos <= pos && pos <= r.$to.pos)
+}
+/** Selects what is under the mouse, unless it is part of what is selected. */
+function aim(view: EditorView, e: MouseEvent) {
+  const dom = (e.target as HTMLElement).closest('.image')
+  const { state } = view
+  if (dom) state.doc.descendants((n, pos) => { if (n.type.name === 'image' && view.nodeDOM(pos) === dom) view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos))) })
+  else if (!inSelection(view, e)) {
+    const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+    if (pos !== undefined) view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(pos))))
+  }
+}
+
+/** An image with corners to pull. */
 export function imageView(src: (media: string) => string) {
   return ({ node, view, getPos }: { node: PMNode; view: EditorView; getPos: () => number | undefined }) => {
     const dom = document.createElement('span')
     dom.className = 'image'
     const img = dom.appendChild(document.createElement('img'))
-    const grip = dom.appendChild(document.createElement('i'))
-    grip.className = 'pull'
     const draw = (n: PMNode) => {
       node = n
       img.alt = n.attrs.alt ?? ''
@@ -369,17 +483,22 @@ export function imageView(src: (media: string) => string) {
     }
     draw(node)
     img.onerror = () => dom.classList.add('broken')
-    let from: { x: number; w: number; h: number } | null = null
-    const size = (e: PointerEvent) => { const w = Math.max(16, Math.round(from!.w + e.clientX - from!.x)); return { width: w, height: Math.max(1, Math.round(w * from!.h / from!.w)) } }
-    grip.onpointerdown = e => { if (!view.editable) return; e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId); from = { x: e.clientX, w: img.offsetWidth, h: img.offsetHeight } }
-    grip.onpointermove = e => { if (from) img.style.width = `${size(e).width}px` }
-    grip.onpointerup = e => {
-      const pos = getPos()
-      if (from && pos !== undefined && e.clientX !== from.x) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...size(e) }))
-      from = null
+    for (const corner of ['nw', 'ne', 'sw', 'se']) {
+      const grip = dom.appendChild(document.createElement('i'))
+      grip.className = `pull ${corner}`
+      const way = corner.endsWith('e') ? 1 : -1
+      let from: { x: number; w: number; most: number } | null = null
+      const size = (e: PointerEvent) => scaled(node, Math.min(from!.most, from!.w + (e.clientX - from!.x) * way))
+      grip.onpointerdown = e => { if (!view.editable || e.button) return; e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId); from = { x: e.clientX, w: img.offsetWidth, most: Math.max(img.offsetWidth, (dom.parentElement ?? view.dom).clientWidth) } }
+      grip.onpointermove = e => { if (from) img.style.width = `${size(e).width}px` }
+      grip.onpointerup = e => {
+        const pos = getPos()
+        if (from && pos !== undefined && e.clientX !== from.x) { const { width, height } = size(e); view.dispatch(view.state.tr.setNodeAttribute(pos, 'width', width).setNodeAttribute(pos, 'height', height)) }
+        from = null
+      }
+      grip.onpointercancel = () => { from = null; draw(node) }
     }
-    grip.onpointercancel = () => { from = null; draw(node) }
-    return { dom, update: (n: PMNode) => { if (n.type.name !== 'image') return false; draw(n); return true }, stopEvent: (e: Event) => e.target === grip, ignoreMutation: () => true }
+    return { dom, update: (n: PMNode) => { if (n.type.name !== 'image') return false; draw(n); return true }, stopEvent: (e: Event) => (e.target as HTMLElement).classList?.contains('pull'), ignoreMutation: () => true }
   }
 }
 
@@ -410,4 +529,10 @@ export function address(typed: string): string | null {
   } catch { return null }
 }
 
+/** Moves the selected image, and the page with it: a corner can be out of sight. */
+export function putImage(editor: Editor, place: string) {
+  editor.view.dispatch(setImage(editor.state, editor.state.tr, { place }))
+  const image = imageAt(editor.state)
+  if (image) (editor.view.nodeDOM(image.pos) as HTMLElement | null)?.scrollIntoView({ block: 'nearest' })
+}
 export const run = (editor: Editor, f: (state: EditorState, tr: Transaction) => unknown) => editor.chain().focus().command(({ state, tr }) => { f(state, tr); return true }).run()

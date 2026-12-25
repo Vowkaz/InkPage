@@ -108,3 +108,21 @@ it('merges, splits and draws the lines of a table', async () => {
   const file = await docx('<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>')
   expect(await run('table("t1").borders("all", "#ff0000")', file)).toMatchObject({ error: null, changed: true, changes: [{ id: 't1', kind: 'format' }] })
 })
+it('counts joined cells as a change, even when no word changed', async () => {
+  const cell = (t: string) => `<w:tc>${p(t)}</w:tc>`
+  const file = await docx(`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid><w:tr>${cell('A')}${cell('B')}</w:tr></w:tbl>${p('End')}`)
+  expect(await run('table("t1").merge(0, 0, 1, 2)', file)).toMatchObject({ error: null, changed: true, changes: [{ id: 't1', kind: 'format' }] })
+  // A word that changed already tells of it.
+  expect((await run('table("t1").set(0, 0, "Z")', file)).changes.map(c => c.kind)).toEqual(['changed'])
+})
+it('never loses a block that is moved', async () => {
+  expect((await run('move(["p1", "p1"], { after: "p2" })')).nodes.map(n => n.attrs!.id)).toEqual(['p2', 'p1', 'p3', 'k1', 'p4'])
+  const out = await run('const [t] = insert({ end: "body" }, { table: [["A"]] }); const c = blocks().find(b => b.table === t); for (const to of [c.id, "zz"]) try { move(t, { after: to }) } catch (e) { log(e.message) }')
+  expect(out.report).toMatch(/into itself\.\nThere is no block "zz"/)
+  expect(out.nodes.map(n => n.type)).toContain('table')
+})
+it('takes only whole levels, and a bullet that looks like a paragraph of another kind', async () => {
+  for (const level of ['1.5', '"a"', '9']) expect((await run(`insert({ end: "body" }, { text: "x", list: "number", level: ${level} })`)).error).toMatch(/"level" must be a whole number/)
+  expect((await run('insert({ end: "body" }, { text: "x", list: "bullet", like: "p1" })')).nodes.at(-1)!.attrs!.num).toBe('bullet')
+  expect((await run('const [n] = insert({ end: "body" }, { text: "x", list: "number" }); insert({ end: "body" }, { text: "y", list: "bullet", like: n })')).nodes.at(-1)!.attrs!.num).toBe('bullet')
+})

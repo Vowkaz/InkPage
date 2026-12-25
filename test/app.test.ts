@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import JSZip from 'jszip'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { buildApp } from '../server/app.ts'
 import { claudeEnv, explain } from '../server/claude.ts'
@@ -133,4 +134,30 @@ it('is closed to other sites', async () => {
 it('uses the login of the person, never a key', () => {
   expect(claudeEnv({ ANTHROPIC_API_KEY: 'x', CLAUDECODE: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: '/bin' })).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: '/bin' })
   expect(explain('Not logged in')).toMatch(/signed out/)
+})
+it('takes one request at a time, even when both waited for the document to open', async () => {
+  await ctx.app.close(); ctx = await buildApp(dir)
+  replies({ hang: true }, { hang: true })
+  const both = await Promise.allSettled([1, 2].map(() => ctx.docs.ask(id, { text: 'x', model: 'haiku', web: false })))
+  expect(both.map(r => r.status)).toEqual(['fulfilled', 'rejected'])
+  await ctx.docs.cancel(id); await ctx.docs.settled(id)
+})
+it('says that a request was cut off when the app stopped', async () => {
+  ctx.docs.store.addMessage(id, { role: 'user', text: 'do it', status: 'ok', revisionId: null })
+  await ctx.app.close(); ctx = await buildApp(dir)
+  expect(await last()).toMatchObject({ role: 'claude', status: 'error', text: 'Something went wrong in the app. No changes were kept.' })
+  expect((await state()).messages).toHaveLength(2)
+})
+it('refuses a file that unpacks to more than it says', async () => {
+  const size = 401 * 1024 * 1024, real = Buffer.alloc(4)
+  real.writeUInt32LE(size)
+  const file = await docx('', { parts: { 'word/document.xml': ' '.repeat(size) } })
+  const zip = await (await JSZip.loadAsync(file)).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+  for (let at = zip.indexOf(real); at >= 0; at = zip.indexOf(real, at + 4)) zip.writeUInt32LE(1000, at)
+  expect((await upload('/api/import', 'a.docx', zip)).json()).toEqual({ error: 'This file is too large.' })
+}, 60_000)
+it('lets the page load nothing from outside, nor be put in a frame', async () => {
+  const policy = (await ctx.app.inject('/api/docs')).headers['content-security-policy']
+  expect(policy).toMatch(/default-src 'self'.*frame-ancestors 'none'/)
+  expect(readFileSync('web/index.html', 'utf8')).not.toMatch(/<script(?![^>]*\bsrc=)/)
 })

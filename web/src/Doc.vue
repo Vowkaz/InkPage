@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTem
 import { cssText } from '../../shared/look.ts'
 import { pageField } from '../../shared/pieces.ts'
 import { newId, PARTS } from '../../shared/text.ts'
-import type { Change, DocContent, DocState, Node, Part, Revision, ServerEvent } from '../../shared/types.ts'
+import type { Change, DocContent, DocState, Node, Part, Revision, ServerEvent, Snapshot } from '../../shared/types.ts'
 import { api, ApiError, download } from './api.ts'
 import Chat from './Chat.vue'
 import { address, countWords, run, selected } from './editing.ts'
@@ -97,17 +97,20 @@ async function save(): Promise<boolean> {
   if (current) { await current; return dirty.value ? save() : true }
   if (!dirty.value) return true
   if (conflict.value || !content.value) return false
-  if (state.value?.turn) { later(1500); return false }
+  if (state.value?.turn && !left) { later(1500); return false }
   current = put().finally(() => { current = null; saving.value = false })
   return current
 }
 const later = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => void save(), ms) }
+const written = () => Object.fromEntries(PARTS.map(p => [p, parts[p]?.editor?.getJSON() ?? content.value![p]])) as unknown as Snapshot
+/** What was not saved when the person left this page. The editors are gone by the time it is sent. */
+let left: Snapshot | null = null
 async function put(): Promise<boolean> {
   clearTimeout(timer)
   waiting = 0
   saving.value = true
   const upTo = edits
-  const out = Object.fromEntries(PARTS.map(p => [p, parts[p]?.editor?.getJSON() ?? content.value![p]]))
+  const out = left ?? written()
   try {
     version = (await api<{ version: number }>('PUT', `/docs/${props.id}/content`, { version, by: me, ...out })).version
     if (edits === upTo) dirty.value = false; else later(700)
@@ -118,7 +121,7 @@ async function put(): Promise<boolean> {
     if (e.status) {
       const now = await api<DocContent>('GET', `/docs/${props.id}/content`).catch(() => null)
       // Claude is at work, or the answer to a save of ours was lost on the way.
-      if (now && now.version !== version) { if (state.value?.by === me) version = now.version; else conflict.value = true }
+      if (now && now.version !== version) { if (state.value?.by === me && !left) version = now.version; else conflict.value = true }
     }
     return false
   }
@@ -177,6 +180,7 @@ onMounted(() => {
   addEventListener('keydown', keys)
 })
 onBeforeUnmount(() => {
+  if (dirty.value && content.value) left = written()
   void save()
   source.close()
   clearTimeout(counting)
@@ -284,7 +288,8 @@ function endFind() { showFind.value = false; editor.value?.commands.focus() }
 const images = (files: File[], pos?: number) => busy.value ? undefined : attempt(async () => {
   const e = editor.value!
   const { width, left, right } = content.value!.look.page
-  for (const f of files) {
+  // All of them go to the same place, so the last one goes first.
+  for (const f of pos === undefined ? files : [...files].reverse()) {
     let ready
     try { ready = await prepare(f, (width - left - right) * 4 / 3) } catch { throw new Error(t.value.badImage) }
     const form = new FormData()

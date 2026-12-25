@@ -14,6 +14,8 @@ export class UserError extends Error { constructor(message: string, readonly sta
 /** Typing goes into the same version for this long. After it, or after anything else, a new one starts. */
 const SAME_VERSION_MS = 60_000
 
+const CRASHED = 'Something went wrong in the app. No changes were kept.'
+
 interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
 interface Open { snap: Snapshot; look: Look; by: string | null; turn: Turn | null; listeners: Set<(e: ServerEvent) => void> }
 
@@ -35,6 +37,8 @@ export class Docs {
         const snap = this.store.snapshot(id)
         if (!snap) throw new UserError('This document does not exist.', 404)
         const { look } = await readDocx(await Package.open(this.store.base(id)))
+        // Nothing is running on a document that was not open, so this request was cut off when the app stopped.
+        if (this.store.messages(id).at(-1)?.role === 'user') this.store.addMessage(id, { role: 'claude', text: CRASHED, status: 'error', revisionId: null })
         return { snap, look, by: null, turn: null, listeners: new Set() }
       })()
       this.open.set(id, o)
@@ -43,10 +47,10 @@ export class Docs {
     return o
   }
 
-  private async idle(id: number): Promise<Open> {
-    const o = await this.get(id)
+  /** Call it right before a change, with no `await` between the two: another request may have been waiting for the same document. */
+  private mustBeFree(id: number, o: Open) {
+    if (!this.open.has(id)) throw new UserError('This document does not exist.', 404)
     if (o.turn) throw new UserError('Claude is still working on this document. Wait for it to finish, or stop it.', 409)
-    return o
   }
 
   private stateOf(id: number, o: Open): DocState {
@@ -78,11 +82,12 @@ export class Docs {
 
   async rename(id: number, name: string) { const o = await this.get(id); this.store.rename(id, name); this.publish(id, o) }
 
-  async delete(id: number) { await this.idle(id); this.open.delete(id); this.store.delete(id) }
+  async delete(id: number) { this.mustBeFree(id, await this.get(id)); this.open.delete(id); this.store.delete(id) }
 
   /** What the person wrote. It must have been written on the current version, or it would erase what came after. */
   async save(id: number, s: Save): Promise<number> {
-    const o = await this.idle(id)
+    const o = await this.get(id)
+    this.mustBeFree(id, o)
     if (s.version !== this.store.doc(id)!.version) throw new UserError('This document was changed somewhere else.', 409)
     let next
     try { next = tidy(s) } catch { throw new UserError('The request was not valid.') }
@@ -101,7 +106,8 @@ export class Docs {
 
   /** Puts the document back to how it was just before a revision. This is a revision too, so it can be undone. */
   async revert(id: number, revision: number) {
-    const o = await this.idle(id)
+    const o = await this.get(id)
+    this.mustBeFree(id, o)
     const target = this.store.revisions(id).find(r => r.id === revision)
     const snap = target && this.store.snapshot(id, revision)
     if (!snap) throw new UserError('That version is no longer available.', 404)
@@ -134,14 +140,15 @@ export class Docs {
   }
 
   async ask(id: number, ask: Ask) {
-    const o = await this.idle(id)
+    const o = await this.get(id)
+    this.mustBeFree(id, o)
     this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null })
     const turn: Turn = { abort: new AbortController(), phase: 'writing', done: Promise.resolve() }
     o.turn = turn
     turn.done = this.run(id, o, turn, ask).catch(e => {
       console.error(e)
-      this.answer(id, o, { text: 'Something went wrong in the app. No changes were kept.', status: 'error' })
-    })
+      this.answer(id, o, { text: CRASHED, status: 'error' })
+    }).catch(e => { console.error(e) }) // Not even the answer could be kept, as when the disk is full.
     this.publish(id, o)
   }
 
@@ -172,8 +179,7 @@ export class Docs {
 
   private answer(id: number, o: Open, m: { text: string; status: Message['status']; revisionId?: number; steps?: string[]; script?: string; web?: Finding[] }) {
     o.turn = null
-    this.store.addMessage(id, { role: 'claude', revisionId: null, ...m })
-    this.publish(id, o)
+    try { this.store.addMessage(id, { role: 'claude', revisionId: null, ...m }) } finally { this.publish(id, o) }
   }
 
   private publish(id: number, o: Open) { this.send(o, { type: 'state', state: this.stateOf(id, o) }) }

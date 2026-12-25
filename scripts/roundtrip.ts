@@ -11,6 +11,10 @@ const [dir, out] = process.argv.slice(2)
 const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.docx') && !basename(f).startsWith('~'))
 const media = () => undefined
 const anonymous = (n: Node): Node => ({ ...n, ...(n.attrs && { attrs: { ...n.attrs, ...('id' in n.attrs && { id: null }) } }), ...(n.content && { content: n.content.map(anonymous) }) })
+/** A file that does not say how wide its columns are gets it said, because Word expects it. That is no loss. */
+const unsized = (n: Node): boolean => (n.type === 'tableCell' && !n.attrs?.colwidth) || !!n.content?.some(unsized)
+const noWidths = (n: Node): Node => ({ ...n, ...(n.type === 'tableCell' && { attrs: { ...n.attrs, colwidth: null, wide: null, cpr: String(n.attrs?.cpr ?? '').replace(/<w:tcW [^>]*>/g, '') } }), ...(n.content && { content: n.content.map(noWidths) }) })
+const compared = (n: Node, original: Node) => canon(anonymous(unsized(original) ? noWidths(n) : n))
 let bad = 0, refused = 0
 for (const f of files) {
   const data = readFileSync(join(dir, f))
@@ -33,7 +37,7 @@ for (const f of files) {
       const [a, b] = [open.sources.body!.root, again.sources.body!.root].map(r => elements(r).map(toXml))
       const differ = a.filter((x, i) => x !== b[i]).length
       if (a.length !== b.length || differ !== 1) say(`an edit in one block changed ${differ} of ${a.length}, now ${b.length}`)
-      if (canon(anonymous(again.snapshot.body)) !== canon(anonymous(edited.body))) say('the edited text did not come back')
+      if (compared(again.snapshot.body, edited.body) !== compared(edited.body, edited.body)) say('the edited text did not come back')
     }
     // Without ids nothing is found in the original, so every block is written from the model.
     const fresh = Object.fromEntries(Object.entries(open.snapshot).map(([k, v]) => [k, v && anonymous(v)])) as unknown as Snapshot
@@ -43,7 +47,7 @@ for (const f of files) {
     if (out) writeFileSync(join(out, `rebuilt_${f.replaceAll('/', '_')}`), rebuilt)
     const back = await readDocx(await Package.open(rebuilt))
     for (const k of ['body', 'header', 'footer'] as const) {
-      const [x, y] = [open.snapshot[k], back.snapshot[k]].map(s => s && canon(anonymous(s)))
+      const [x, y] = [open.snapshot[k], back.snapshot[k]].map(s => s && compared(s, open.snapshot[k]!))
       if (x !== y) { let i = 0; while (x![i] === y![i]) i++; say(`${k} rebuilt differs: …${x!.slice(Math.max(0, i - 80), i + 120)}\n     became …${y!.slice(Math.max(0, i - 80), i + 120)}`) }
     }
   } catch (e) { bad++; console.log(`FAILED   ${f}: ${(e as Error).stack?.split('\n').slice(0, 4).join('\n')}`) }

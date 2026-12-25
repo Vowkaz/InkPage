@@ -107,7 +107,7 @@ class Writer {
       if (type === 'highlight') put('highlight', `<w:highlight w:val="${escape(attrs!.name)}"/>`)
       if (type === 'size' && Number(attrs!.pt) > 0) { const half = Math.round(attrs!.pt * 2); put('sz', `<w:sz w:val="${half}"/>`); put('szCs', `<w:szCs w:val="${half}"/>`) }
       if (type === 'font') { const f = escape(attrs!.name); put('rFonts', `<w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:cs="${f}"/>`) }
-      if (type === 'script') put('vertAlign', `<w:vertAlign w:val="${attrs!.at}erscript"/>`.replace('suberscript', 'subscript'))
+      if (type === 'script') put('vertAlign', `<w:vertAlign w:val="${attrs!.at === 'super' ? 'superscript' : 'subscript'}"/>`)
     }
     if (linked && !props.some(p => p[0] === 'rStyle' || p[0] === 'color')) {
       const id = this.look.styles.find(s => s.kind === 'character' && s.name.toLowerCase() === 'hyperlink')?.id ?? 'Hyperlink'
@@ -146,7 +146,8 @@ class Writer {
       const resized = was('cx') !== width || was('cy') !== height
       const size = (k: string, v: number) => (s: string) => s.replace(new RegExp(` ${k}="\\d+"`), ` ${k}="${v}"`)
       return kept.replace(/ r:embed="[^"]*"/, ` r:embed="${id}"`).replace(/<wp:extent [^>]*>|<a:ext (?=[^>]*c[xy]=)[^>]*>/g, (m: string) => resized ? size('cy', cy)(size('cx', cx)(m)) : m)
-        .replace(/(<wp:docPr [^>]*?)( descr="[^"]*")?(\/?>)/, (_: string, a: string, old: string | undefined, z: string) => `${a}${alt ? ` descr="${escape(alt)}"` : old ? ' descr=""' : ''}${z}`)
+        // The description can be anywhere among the attributes, and twice would break the file.
+        .replace(/<wp:docPr (?:[^>"]|"[^"]*")*>/, (tag: string) => (/ descr="/.test(tag) ? tag.replace(/ descr="[^"]*"/, () => ` descr="${escape(alt ?? '')}"`) : alt ? tag.replace('<wp:docPr', () => `<wp:docPr descr="${escape(alt)}"`) : tag))
     }
     const key = parseInt(id.replace(/\D/g, '') || '1', 10) + 9000
     return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${key}" name="Image ${key}"${alt ? ` descr="${escape(alt)}"` : ''}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${key}" name="Image ${key}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
@@ -174,7 +175,7 @@ class Writer {
         const props = this.split(cpr ?? '')
         // The width in the file can differ from its columns. It stays while nobody drags them.
         const wide = cell.attrs!.colwidth?.reduce((a: number, b: number) => a + b, 0) ?? null
-        if (!props.some(p => p[0] === 'tcW') || wide !== cell.attrs!.wide) props.push(['tcW', `<w:tcW w:w="${Array.from({ length: colspan }, (_, i) => w(at + i)).reduce((a, b) => a + b, 0)}" w:type="dxa"/>`])
+        if (wide !== cell.attrs!.wide || (wide === null && !props.some(p => p[0] === 'tcW'))) props.push(['tcW', `<w:tcW w:w="${Array.from({ length: colspan }, (_, i) => w(at + i)).reduce((a, b) => a + b, 0)}" w:type="dxa"/>`])
         if (colspan > 1) props.push(['gridSpan', `<w:gridSpan w:val="${colspan}"/>`])
         if (rowspan > 1) props.push(['vMerge', own ? '<w:vMerge w:val="restart"/>' : '<w:vMerge/>'])
         if (fill) props.push(['shd', `<w:shd w:val="clear" w:color="auto" w:fill="${fill.slice(1).toUpperCase()}"/>`])
@@ -209,9 +210,12 @@ function repair(root: Element) {
     } else if (isW(e, 'instrText')) { if (open.length) open.at(-1)!.inside.push(e); else drop(e) }
   }
   for (const { begin, inside } of open) { drop(begin); inside.forEach(drop) }
+  // The copy of a shape for old programs repeats ids of the document. It is whole by itself, and says nothing about the marks out here.
+  const copied = (e: Element) => { for (let n = e.parentNode; n; n = n.parentNode) if ((n as Element).localName === 'Fallback') return true; return false }
+  const marks = all.filter(e => /^(bookmark|commentRange)(Start|End)$/.test(e.localName!) && !copied(e))
   for (const kind of ['bookmark', 'commentRange']) {
     const starts = new Map<string, Element>(), ends = new Map<string, Element>()
-    for (const [name, map] of [['Start', starts], ['End', ends]] as const) for (const e of all) if (isW(e, kind + name)) { const id = val(e, 'id') ?? ''; if (map.has(id)) drop(e); else map.set(id, e) }
+    for (const [name, map] of [['Start', starts], ['End', ends]] as const) for (const e of marks) if (isW(e, kind + name)) { const id = val(e, 'id') ?? ''; if (map.has(id)) drop(e); else map.set(id, e) }
     for (const [a, b] of [[starts, ends], [ends, starts]]) for (const [id, e] of a) if (!b.has(id)) drop(e)
   }
 }

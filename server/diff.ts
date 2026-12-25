@@ -1,4 +1,4 @@
-import { blocksOf, inlineText, readable } from '../shared/text.ts'
+import { blocksOf, inlineText, readable, walk } from '../shared/text.ts'
 import type { Change, Node, Snapshot } from '../shared/types.ts'
 import { canon } from './docx-read.ts'
 
@@ -75,15 +75,23 @@ export function changesBetween(before: Snapshot, after: Snapshot): Change[] {
     else if (looks(old) !== looks(x)) out.push({ id, kind: 'format' })
     else if (moved.has(id)) out.push({ id, kind: 'moved' })
   }
-  // What is in a table is compared above. Its lines belong to the table itself.
-  const lines = (s: Snapshot) => new Map(blocksOf(s).filter(x => x.node.type === 'table').map(({ node: { attrs: t } }) => [t!.id as string, JSON.stringify([t!.tpr ?? '', t!.plain ?? false])]))
-  const old = lines(before)
-  for (const [id, now] of lines(after)) if (old.has(id) && old.get(id) !== now) out.push({ id, kind: 'format' })
   let last: string | null = null
   for (const x of a) {
     const id = ids(x.node)
     if (now.has(id)) last = id
     else out.push({ id, kind: 'removed', after: last, text: readable(x.node).slice(0, 4000) })
+  }
+  // What is in a table is compared above. Its lines and the shape of its cells belong to the table itself, and
+  // cells that were merged or made wider only show there when nothing inside tells of it.
+  const tables = (s: Snapshot) => new Map(blocksOf(s).filter(x => x.node.type === 'table').map(x => [ids(x.node), x.node]))
+  const lines = ({ attrs: t }: Node) => JSON.stringify([t!.tpr ?? '', t!.plain ?? false])
+  const told = new Set(out.map(c => c.id)), older = tables(before)
+  // From the inside out, so that a table inside another speaks for both.
+  for (const [id, x] of [...tables(after)].reverse()) {
+    const old = older.get(id)
+    if (!old) continue
+    const inside = [old, x].some(t => [...walk(t)].some(b => told.has(ids(b.node))))
+    if (lines(old) !== lines(x) || (!inside && canon(old) !== canon(x))) { out.push({ id, kind: 'format' }); told.add(id) }
   }
   return out
 }

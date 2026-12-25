@@ -1,0 +1,242 @@
+/* InkPage components. Values come from tokens; the app loads this same file. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--sheet); color: var(--ink); font: 400 14px/22px var(--font-mono); }
+button, input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--carbon); outline-offset: 2px; }
+::selection { background: var(--carbon); color: var(--on-carbon); }
+
+/* Button */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 36px; padding: 0 var(--space-1); border: 1px solid transparent;
+  border-radius: var(--radius-1); background: var(--sheet); color: var(--ink); font: 550 14px/20px var(--font-mono); text-decoration: none; white-space: nowrap; cursor: pointer; }
+/* Brackets are the outline of a button. Under the pointer it inverts, as in a terminal. */
+.btn::before { content: '[' / ''; }
+.btn::after { content: ']' / ''; }
+.btn:not(:disabled):hover { background: var(--ink); color: var(--sheet); }
+.btn.plain::before, .btn.plain::after { content: none; }
+.btn.primary { background: var(--carbon); border-color: var(--carbon); color: var(--on-carbon); }
+.btn.quiet { border-color: transparent; background: transparent; }
+.btn.danger { color: var(--alert); }
+/* On or off, as a checkbox in a terminal. */
+.btn.toggle::before { content: '[ ]' / ''; white-space: pre; }
+.btn.toggle::after { content: none; }
+.btn.toggle[aria-pressed=true] { background: var(--carbon-wash); }
+.btn.toggle[aria-pressed=true]::before { content: '[x]' / ''; }
+.btn.toggle:not(:disabled):hover { background: var(--ink); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* The page: a sheet with the measures and the margins of the file, over the frame */
+.desktop { position: relative; overflow: auto; padding: var(--space-6) var(--space-4); background: var(--frame); overscroll-behavior: contain; }
+/* The conversation takes the right side until somebody moves it, so the page makes room. */
+@media (min-width: 1260px) { .shell:has(.chat.docked) .desktop { padding-right: 440px; } }
+.paper { display: grid; grid-template-rows: minmax(var(--top), auto) 1fr minmax(var(--bottom), auto); width: var(--w); max-width: 100%; min-height: var(--h); margin: 0 auto; border: 1px solid var(--edge); background: var(--sheet); color: var(--ink); }
+.part { min-width: 0; padding: 0 var(--right) 0 var(--left); }
+.part.header { padding-top: 34pt; padding-bottom: 12pt; }
+.part.footer { align-self: end; padding-top: 12pt; padding-bottom: 34pt; }
+.part.none { opacity: 0; }
+.part.none:hover, .part.none:focus-within { opacity: 1; }
+.paper .tiptap { min-height: 100%; outline: none; font: 400 11pt/1.22 var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 36pt; }
+/* Weaker than the rules made from the styles of the file. */
+:where(.paper) :where(p, h1, h2, h3, h4, h5, h6) { margin: 0; font-size: inherit; font-weight: inherit; }
+.paper .tiptap a { color: var(--carbon); cursor: text; }
+/* A colour chosen for white paper is redrawn for the dark sheet. Only here: the file keeps its own. */
+.paper.dark .tiptap [data-c] { color: var(--dark-color) !important; }
+.paper.dark .tiptap [data-f] { background-color: var(--dark-fill) !important; }
+.paper [data-label]::before { content: attr(data-label) / ''; display: inline-block; box-sizing: border-box; min-width: var(--hang, 18pt); padding-right: 4pt; text-indent: 0; white-space: pre; }
+.paper .blank::after { content: attr(data-start) / ''; float: left; height: 0; color: var(--ink-soft); pointer-events: none; }
+.paper .selection { background: var(--carbon-wash); }
+
+/* What changed is yellow, and nothing else is. */
+.paper .new { background-color: var(--canary) !important; color: var(--ink) !important; }
+.paper .touched { box-shadow: -8px 0 0 var(--sheet), -14px 0 0 var(--canary); }
+.gone { user-select: none; text-indent: 0; }
+.gone button { padding: 0 2px; border: 0; background: var(--canary); color: var(--ink); font: 550 12px/16px var(--font-mono); cursor: pointer; }
+.gone del { display: none; margin: 0 4px; color: var(--alert); font: 400 .9em/1.3 var(--font-sans); white-space: pre-wrap; }
+.gone.open del { display: inline; }
+.hit { background: var(--carbon-wash); }
+.hit.on { background: var(--carbon); color: var(--on-carbon) !important; }
+
+/* Pieces the app keeps and cannot edit */
+.paper .locked { margin: 6pt 0; padding: var(--space-2); border: 1px dashed var(--edge); color: var(--ink-soft); font: 400 13px/18px var(--font-mono); white-space: pre-wrap; }
+.paper .raw { background: var(--frame); }
+.paper .unseen { display: none; }
+.paper ins { text-decoration: underline dotted; }
+.paper .pagebreak { display: block; height: 20px; overflow: hidden; color: var(--ink-soft); font: 400 13px/20px var(--font-mono); text-indent: 0; white-space: nowrap; user-select: none; }
+.paper .pagebreak::before { content: '- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -' / ''; }
+.paper .pagebreak br { display: none; }
+.paper [data-break] { border-top: 1px dashed var(--edge); }
+.paper .ProseMirror-selectednode { outline: 2px solid var(--carbon); }
+
+.paper .tableWrapper { margin: 0 0 6pt; }
+/* The whole width, unless its columns say something else. */
+.paper table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.paper td { position: relative; min-width: 24px; padding: 2pt 5.4pt; border: 1px solid var(--edge); vertical-align: top; }
+.paper table[data-plain=true] td { border: 1px dotted var(--rule); }
+.paper .selectedCell::after { content: ''; position: absolute; inset: 0; background: var(--carbon); opacity: .2; pointer-events: none; }
+.paper .column-resize-handle { position: absolute; top: 0; right: -2px; bottom: 0; width: 4px; background: var(--carbon); pointer-events: none; }
+.paper .resize-cursor { cursor: col-resize; }
+
+.paper .image { position: relative; display: inline-block; max-width: 100%; text-indent: 0; vertical-align: bottom; line-height: 0; }
+.paper .image img { max-width: 100%; }
+.paper .image.broken img { min-width: 120px; min-height: 40px; border: 1px dashed var(--edge); font: 400 13px/18px var(--font-mono); }
+.paper .pull { display: none; position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border: 2px solid var(--sheet); background: var(--carbon); cursor: nwse-resize; touch-action: none; }
+.paper .image.ProseMirror-selectednode .pull { display: block; }
+.paper [contenteditable=false] .pull { display: none !important; }
+
+/* Formatting. What is on has the wash of the selection. */
+.tools { display: flex; align-items: center; min-height: 44px; padding: 4px var(--space-4); border-bottom: 1px solid var(--rule); background: var(--sheet); }
+.tools fieldset { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.tools fieldset:disabled { opacity: .5; }
+.tools .set { display: flex; }
+.tools .pick { min-height: 32px; max-width: 170px; padding: 0 var(--space-1); background: transparent; field-sizing: content; }
+.tool { min-height: 32px; }
+.tool[aria-pressed=true] { background: var(--carbon-wash); }
+.tool.bold span { font-weight: 800; }
+.tool.italic span { font-style: italic; }
+.tool.underline span { text-decoration: underline; }
+.tool.strike span { text-decoration: line-through; }
+.tool mark { background: var(--edge); color: var(--sheet); padding: 0 2px; }
+.tool.ink { position: relative; }
+.tool.ink span { border-bottom: 3px solid var(--now); line-height: 16px; }
+.tool.ink input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.tool.ink:has(:focus-visible) { outline: 2px solid var(--carbon); outline-offset: 2px; }
+.findbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: 4px var(--space-4); border-bottom: 1px solid var(--rule); background: var(--frame); }
+.findbar .count { min-width: 12ch; color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+.statusline { display: flex; justify-content: space-between; gap: var(--space-4); padding: 5px var(--space-4); border-top: 1px solid var(--rule); background: var(--frame); color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+
+/* A title followed by dashes up to the edge */
+.rule { display: flex; gap: 1ch; margin: 0; overflow: hidden; color: var(--ink-soft); font: 600 14px/20px var(--font-mono); white-space: nowrap; }
+.rule::before { content: '--' / ''; }
+.rule::after { content: '----------------------------------------------------------------------------------------------------------------------------------------------------------------' / ''; flex: 1; width: 0; overflow: hidden; }
+
+/* A dashed box with a plus on each corner */
+.box { position: relative; border: 1px dashed var(--edge); }
+.box::before, .box::after { content: '+ +' / ''; position: absolute; left: -.5ch; right: -.5ch; color: var(--ink); font: 400 14px/14px var(--font-mono); text-align-last: justify; pointer-events: none; }
+.box::before { top: -8px; }
+.box::after { bottom: -7px; }
+
+/* Tab bar */
+.tabbar { display: flex; align-items: stretch; height: 40px; background: var(--frame); border-top: 1px solid var(--rule); overflow-x: auto; }
+.tab { flex: none; padding: 0 var(--space-4); border: 0; border-right: 1px solid var(--rule); background: transparent; color: var(--ink-soft); font: 550 14px/20px var(--font-mono); cursor: pointer; }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected=true] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 3px 0 var(--carbon); }
+/* Brackets mark what is selected. They keep their place when it is not, so nothing moves. */
+.tab::before, .tab::after { color: transparent; font-family: var(--font-mono); }
+.tab::before { content: '[' / ''; margin-right: 4px; }
+.tab::after { content: ']' / ''; margin-left: 4px; }
+.tab[aria-selected=true]::before, .tab[aria-selected=true]::after, .tab[aria-current=true]::before, .tab[aria-current=true]::after { color: var(--carbon); }
+.tab:focus-visible { outline-offset: -3px; }
+
+/* Request: what the person asked, what Claude did, what it said */
+.request { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.asked::before { content: '> ' / ''; }
+.asked { margin: 0; color: var(--carbon); font-weight: 550; white-space: pre-wrap; overflow-wrap: anywhere; }
+.steps { margin: 0; padding: 0; list-style: none; color: var(--ink-soft); font: 400 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+.steps li { position: relative; padding: 0 0 0 3ch; }
+.steps li::before { content: '├─' / ''; position: absolute; left: 0; }
+.steps li:last-child::before { content: '└─' / ''; }
+.answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Something to know before trusting a value from the web. */
+.caveat { margin: 0; font: 450 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+.caveat::before { content: '! ' / ''; font-weight: 700; }
+.answer.failed { color: var(--alert); }
+.result { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font: 450 13px/18px var(--font-mono); }
+.mark { padding: 3px var(--space-2); border: 0; background: var(--canary); color: var(--ink); font: 550 13px/18px var(--font-mono); cursor: pointer; }
+.mark::before { content: '[' / ''; }
+.mark::after { content: ']' / ''; }
+.mark:hover { text-decoration: underline; }
+.working p { margin: 0; }
+.bar { color: var(--carbon); font-family: var(--font-mono); white-space: pre; }
+.working { display: grid; justify-items: start; gap: var(--space-1); color: var(--ink-soft); font: 450 13px/18px var(--font-mono); }
+
+/* Pixel art: scenes of ASCII characters, and small sprites */
+.ascii { display: block; max-width: 100%; }
+.sprite { flex: none; }
+.answer .sprite { margin-right: var(--space-1); }
+@media (prefers-reduced-motion: no-preference) {
+  .sprite .eye { animation: blink 4s steps(1) infinite; }
+  @keyframes blink { 96% { opacity: 0; } }
+}
+
+/* Composer */
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--note); }
+.composer:focus-within { border: 1px solid var(--carbon); }
+.composer .ask { display: flex; gap: 1ch; }
+.composer .ask::before { content: '>' / ''; color: var(--carbon); font-weight: 700; }
+.composer textarea { flex: 1; min-width: 0; min-height: 66px; max-height: 220px; padding: 0; border: 0; background: transparent; resize: none; outline: none; field-sizing: content; }
+.composer textarea::placeholder { color: var(--ink-soft); opacity: 1; }
+.composer .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.composer .row > :last-child { margin-left: auto; }
+.ref { justify-self: start; padding: 2px var(--space-2); background: var(--carbon-wash); color: var(--ink); font: 400 13px/18px var(--font-mono); }
+.pick { min-height: 36px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: var(--note); font: 550 14px/20px var(--font-mono); cursor: pointer; }
+.pick:hover { border-color: var(--edge); }
+
+/* App shell */
+.shell { display: grid; grid-template: 52px minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh; }
+.topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); background: var(--frame); border-bottom: 1px solid var(--rule); }
+.topbar h1 { margin: 0; font: 650 16px/22px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .end { display: flex; gap: var(--space-2); margin-left: auto; }
+/* The column is bounded, or a wide page would push the conversation out. */
+.sheetpane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; background: var(--sheet); }
+/* The conversation floats over the sheet, like a notepad. The perforation along its top shows the sheet behind. */
+.chat { position: fixed; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 400px; height: min(640px, calc(100dvh - 168px)); padding-top: 10px; border: 1px solid var(--ink); box-shadow: var(--shadow-float);
+  background: radial-gradient(circle at 6px 5px, var(--sheet) 2.5px, transparent 3px) 0 0 / 12px 10px repeat-x, var(--note); }
+.chat > header { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2) 0 var(--space-4); }
+.chat > header .rule { flex: 1; min-width: 0; padding: var(--space-2) 0; color: var(--ink); }
+.chat .grip { padding: 0; border: 0; background: none; font: inherit; cursor: inherit; }
+.chat .rule:has(.grip) { cursor: grab; touch-action: none; user-select: none; }
+.chat .rule:has(.grip):active { cursor: grabbing; }
+.chat .rule:has(.grip:focus-visible) { outline: 2px solid var(--carbon); }
+.chat .grip:focus-visible { outline: none; }
+.chat .rule [role=status] { margin-left: -1ch; }
+/* Every side can be pulled. The corners are drawn thicker to show it. */
+.chat .edge { position: absolute; z-index: 1; padding: 0; border: 0 solid var(--ink); background: none; touch-action: none; }
+.chat .n, .chat .s { left: 12px; right: 12px; height: 8px; cursor: ns-resize; }
+.chat .e, .chat .w { top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; }
+.chat .n { top: -5px; }
+.chat .s { bottom: -5px; }
+.chat .w { left: -5px; }
+.chat .e { right: -6px; }
+.chat .ne, .chat .nw, .chat .se, .chat .sw { width: 14px; height: 14px; }
+.chat .nw, .chat .se { cursor: nwse-resize; }
+.chat .ne, .chat .sw { cursor: nesw-resize; }
+.chat .nw { top: -3px; left: -3px; border-width: 3px 0 0 3px; }
+.chat .ne { top: -3px; right: -3px; border-width: 3px 3px 0 0; }
+.chat .sw { bottom: -3px; left: -3px; border-width: 0 0 3px 3px; }
+.chat .se { bottom: -3px; right: -3px; border-width: 0 3px 3px 0; }
+.chat .edge:hover, .chat .edge:active { border-color: var(--carbon); }
+.chat.folded { height: auto; }
+.chat.folded > .talk, .chat.folded > .foot { display: none; }
+.talk { overflow-y: auto; padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-6); }
+.talk .request + .request { padding-top: var(--space-6); border-top: 1px dashed var(--ink-soft); }
+.chat .foot { padding: var(--space-3) var(--space-4) var(--space-4); }
+/* Narrow screens show the sheet or the conversation, one at a time, and `switch` changes between them. */
+.switch, .narrow { display: none; }
+@media (max-width: 860px) {
+  .shell { grid-template: 44px minmax(0, 1fr) 40px / minmax(0, 1fr); }
+  .sheetpane, .chat { grid-area: 2 / 1; }
+  /* Hidden but still laid out, so each one keeps its scroll position. */
+  .shell[data-pane=chat] .sheetpane, .shell[data-pane=page] .chat { visibility: hidden; }
+  .chat { position: static; width: auto; height: auto; border: 0; box-shadow: none; }
+  .chat .foot { padding: var(--space-2); }
+  .composer { padding: var(--space-2) var(--space-3); }
+  .composer textarea { min-height: 44px; }
+  .switch { grid-area: 3 / 1; display: grid; grid-template-columns: 1fr 1fr; background: var(--frame); border-top: 1px solid var(--rule); }
+  .switch .tab:last-child { border-right: 0; }
+  .switch .tab[aria-current=true] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 3px 0 var(--carbon); }
+  .tabbar { height: 36px; }
+  .btn, .pick { min-height: 32px; }
+  .btn, .tab { font-size: 13px; }
+  .wide { display: none; }
+  .narrow { display: revert; }
+  /* Smaller fields make phones zoom in when they get the focus. */
+  .composer textarea, .pick { font-size: 16px; }
+  .desktop { padding: 0; }
+  .paper .tableWrapper { overflow-x: auto; }
+  .paper { --left: 20px !important; --right: 20px !important; min-height: 100%; border: 0; }
+  /* One row that slides, so that the text keeps the room. */
+  .tools { padding: 4px var(--space-2); overflow-x: auto; }
+  .tools fieldset { flex: none; flex-wrap: nowrap; }
+  .tools .pick { max-width: 130px; }
+}
+/* Nothing to point at an empty header with. */
+@media (hover: none) { .part.none { opacity: 1; } }

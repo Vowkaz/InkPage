@@ -61,8 +61,20 @@ export class Package {
   }
 
   has(path: string) { return !!this.zip.file(path) }
-  async text(path: string) { const f = this.zip.file(path); if (!f) throw new Error('This file could not be read as .docx.'); return f.async('string') }
-  async data(path: string) { return this.zip.file(path)?.async('nodebuffer') }
+  async text(path: string) { const d = await this.data(path); if (!d) throw new Error('This file could not be read as .docx.'); return d.toString() }
+  /** Counts what comes out, because the size written in the file can be a lie. */
+  async data(path: string): Promise<Buffer | undefined> {
+    const f = this.zip.file(path)
+    if (!f) return undefined
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = []
+      let size = 0
+      const s = f.nodeStream()
+      s.on('data', (d: Buffer) => { if ((size += d.length) > MAX_UNPACKED) { s.pause(); chunks.length = 0; reject(new Error('This file is too large.')) } else chunks.push(d) })
+      s.on('error', reject)
+      s.on('end', () => resolve(Buffer.concat(chunks)))
+    })
+  }
   async xml(path: string) { return parseXml(await this.text(path)) }
   put(path: string, content: string | Buffer) { this.zip.file(path, content) }
 

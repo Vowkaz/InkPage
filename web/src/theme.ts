@@ -6,7 +6,7 @@ const system = matchMedia('(prefers-color-scheme: dark)')
 const systemDark = ref(system.matches)
 system.addEventListener('change', () => { systemDark.value = system.matches })
 
-// index.html applies the saved choice before the first paint, so the page does not flash.
+// public/theme.js applies the saved choice before the first paint, so the page does not flash.
 const saved = document.documentElement.dataset.theme as Theme
 export const theme = ref<Theme>(order.includes(saved) ? saved : 'auto')
 export const dark = computed(() => (theme.value === 'auto' ? systemDark.value : theme.value === 'dark'))

@@ -12,6 +12,8 @@ import { hasPdf, toPdf } from './pdf.ts'
 import { Store } from './store.ts'
 
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/
+/** The page only loads what this server gives, and no other page can put it in a frame to steal clicks. */
+const POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const Id = z.object({ id: z.coerce.number().int() })
 const Name = z.object({ name: z.string().trim().min(1).max(120) })
 const AskBody = z.object({
@@ -38,7 +40,8 @@ function isHere(req: FastifyRequest): boolean {
 /** `allowed` are the other names or addresses this server may be reached by, without the port. */
 export async function buildApp(dataDir: string, allowed: string[] = []): Promise<{ app: FastifyInstance; docs: Docs }> {
   const cwd = join(resolve(dataDir), 'claude')
-  mkdirSync(cwd, { recursive: true })
+  // Only for the person: other accounts of the computer have no business in the documents.
+  mkdirSync(cwd, { recursive: true, mode: 0o700 })
   const store = new Store(join(resolve(dataDir), 'inkpage.db'))
   const app = Fastify({ bodyLimit: 60 * 1024 * 1024, forceCloseConnections: true })
   const docs = new Docs(store, cwd)
@@ -49,6 +52,7 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
   // Only the expected addresses, and only this app's own page: blocks other websites from reaching it.
   // A firewall does not replace this, because those requests come from the person's own browser.
   app.addHook('onRequest', async (req, reply) => {
+    reply.headers({ 'content-security-policy': POLICY, 'x-content-type-options': 'nosniff' })
     const { origin, host = '' } = req.headers
     const known = LOCAL.test(host) || allowed.includes(host.replace(/:\d+$/, '').toLowerCase())
     if (!known || (origin && origin !== `http://${host}` && origin !== `https://${host}`)) return reply.code(403).send({ error: 'Not allowed.' })
@@ -103,7 +107,7 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
   app.get('/api/docs/:id/media', async (req, reply) => {
     const { data, mime } = await docs.media(Id.parse(req.params).id, z.object({ path: z.string().max(500) }).parse(req.query).path)
     // A drawing can carry scripts. Shown as an image it cannot run them, and opened by itself this stops it.
-    return reply.type(mime).header('cache-control', 'private, max-age=3600').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").send(data)
+    return reply.type(mime).header('cache-control', 'private, max-age=3600').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox").send(data)
   })
 
   app.get('/api/pdf', async () => ({ available: await hasPdf() }))
@@ -136,5 +140,6 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
 
   const dist = resolve(import.meta.dirname, '../dist')
   if (existsSync(dist)) await app.register(fastifyStatic, { root: dist })
+  else console.warn('The interface was not built, so there is no page to open. Run `npm run build` and start again.')
   return { app, docs }
 }

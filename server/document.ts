@@ -228,10 +228,10 @@ export class Paper {
         const beside = near && this.listKind(near)
         // Next to a list of the same kind, it goes on with that list.
         const goes = !b.restart && (wanted === 'clause' ? clause ?? this.clauses() : fresh ?? (beside && this.fits(beside, wanted) ? beside.num : undefined))
-        attrs.num = wanted === 'bullet' ? (beside?.kind === 'bullet' ? beside.num : from ? this.listKind(from)!.num : 'bullet') : goes || `${wanted}:${newId()}`
+        attrs.num = wanted === 'bullet' ? ([beside, from && this.listKind(from)].find(l => l?.kind === 'bullet')?.num ?? 'bullet') : goes || `${wanted}:${newId()}`
         if (wanted === 'clause') clause = attrs.num
         if (wanted === 'number') fresh = attrs.num
-        attrs.level = Math.min(8, Math.max(0, b.level ?? 0))
+        attrs.level = this.level(b.level ?? 0)
       } else fresh = undefined
       if (b.align !== undefined) attrs.align = this.align(b.align)
       attrs.ppr = setSpace(attrs.ppr, roomOf(b))
@@ -246,6 +246,8 @@ export class Paper {
   }
 
   private align(v: unknown) { if (v !== null && !['left', 'center', 'right', 'justify'].includes(v as string)) throw new Error('"align" must be "left", "center", "right" or "justify".'); return v }
+
+  private level(v: number) { if (!Number.isInteger(v) || v < 0 || v > 8) throw new Error('"level" must be a whole number from 0 to 8.'); return v }
 
   /** The width between the margins, in pixels. */
   private room() { const { width, left, right } = this.look.page; return (width - left - right) * 4 / 3 }
@@ -275,8 +277,11 @@ export class Paper {
   }
 
   move(ids: string[], where: Where) {
-    if (('before' in where && ids.includes(where.before)) || ('after' in where && ids.includes(where.after))) throw new Error('A block cannot be moved next to itself.')
-    const taken = ids.map(id => this.at(id))
+    const taken = [...new Set(ids)].map(id => this.at(id))
+    const going = new Set(taken.flatMap(t => [t.node, ...[...walk(t.node)].map(b => b.node)]).map(n => n.attrs!.id))
+    if (('before' in where && going.has(where.before)) || ('after' in where && going.has(where.after))) throw new Error('A block cannot be moved next to itself or into itself.')
+    // Checked before anything is taken out, or a wrong place would lose the blocks.
+    this.place(where)
     for (const t of taken) if ('id' in (t.parent.attrs ?? {})) throw new Error('That block cannot be moved.')
     for (const { node, parent } of taken) { parent.content!.splice(parent.content!.indexOf(node), 1); if (!parent.content!.length) parent.content!.push({ type: 'paragraph', attrs: { id: newId() }, content: [] }) }
     const { list, index } = this.place(where)
@@ -311,8 +316,7 @@ export class Paper {
         n.attrs!.num = shared
       }
       if (f.level !== undefined) {
-        if (!Number.isInteger(f.level) || f.level < 0 || f.level > 8) throw new Error('"level" must be a whole number from 0 to 8.')
-        n.attrs!.level = f.level
+        n.attrs!.level = this.level(f.level)
         n.attrs!.num ??= this.listKind(n)?.num ?? null
       }
     }
@@ -325,6 +329,7 @@ export class Paper {
     const cell = this.cell(id, r, c)
     const first = cell.content!.find(n => n.type === 'paragraph')
     if (!first) throw new Error('That cell has no text to change.')
+    if (cell.content!.some(n => n !== first && n.type === 'paragraph' && n.content?.some(c => c.type === 'image' || c.type === 'raw'))) throw new Error('That cell has an image, a note or a field, which set would delete. Use replace to change only its words.')
     this.setText(first.attrs!.id, content)
     // What the cell says is the new text, so its other paragraphs go. Anything else in it stays.
     cell.content = cell.content!.filter(n => n === first || n.type !== 'paragraph')

@@ -17,6 +17,8 @@ export interface Source { path: string; doc: Element; root: Element; known: Reco
 /** Properties the editor knows, by their name in the file, when they say nothing more than what it can hold. */
 const plain = (e: Element, ...allowed: string[]) => [...e.attributes].every(a => allowed.includes(a.localName!) && a.namespaceURI === W)
 
+const isOn = (e: Element | undefined) => !!e && /^(1|true|on)$/.test(val(e) ?? '1')
+
 /** Text inside anything, for showing what cannot be edited. */
 export function textOf(e: Element): string {
   if (isW(e, 't') || isW(e, 'delText')) return e.textContent ?? ''
@@ -153,7 +155,7 @@ class Reader {
       })()
       if (known) { out.push(known); seen.add(p.localName!) }
       // The same property for scripts written from right to left. It follows the main one when that is all there is.
-      else if (p.namespaceURI === W && (p.localName === 'szCs' && kid(rPr!, 'sz') && val(kid(rPr!, 'sz')) === v || p.localName === 'bCs' && yes && val(kid(rPr!, 'b') ?? p) === undefined && kid(rPr!, 'b') || p.localName === 'iCs' && yes && kid(rPr!, 'i') && val(kid(rPr!, 'i')) === undefined)) continue
+      else if (p.namespaceURI === W && (p.localName === 'szCs' && kid(rPr!, 'sz') && val(kid(rPr!, 'sz')) === v || (p.localName === 'bCs' && isOn(kid(rPr!, 'b')) || p.localName === 'iCs' && isOn(kid(rPr!, 'i'))) && yes)) continue
       else rest.push(this.raw(p))
     }
     return rest.length ? [{ type: 'run', attrs: { xml: rest.join('') } }, ...out] : out

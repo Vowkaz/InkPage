@@ -70,6 +70,7 @@ O worker roda os arquivos `.ts` direto no Node, que só apaga os tipos: nada de 
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer. O que se digita dentro de um minuto continua na mesma.
 - **Quem salva diz sobre qual versão escreveu** (`version`). Versão velha é recusada com 409, para uma janela não apagar o que outra fez.
 - **Nada do documento vai para fora ao abrir:** imagem de endereço externo não é buscada, link só com `http`, `https` ou `mailto`, e o que é colado só mantém ids e XML se veio do mesmo documento (`data-ink`).
+- **A página não roda script escrito nela:** a política em `app.ts` só aceita arquivos deste servidor. Script do `index.html` vai em `web/public/`.
 - **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`, e a checagem de `Host` e `Origin` vale sempre.
 - Um pedido por documento de cada vez.
 

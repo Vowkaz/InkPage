@@ -1,18 +1,36 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Doc from './Doc.vue'
+import Enter from './Enter.vue'
 import Home from './Home.vue'
+import { t } from './lang.ts'
+import { myName, naming } from './me.ts'
+import NameDialog from './NameDialog.vue'
+import { account, guest, loadSession, session, sessionError, team } from './session.ts'
 import SettingsBar from './SettingsBar.vue'
+import Team from './Team.vue'
 
-const read = () => Number(/^#doc-(\d+)$/.exec(location.hash)?.[1] ?? 0)
-const id = ref(read())
-const update = () => { id.value = read() }
-onMounted(() => addEventListener('hashchange', update))
+const hash = ref(location.hash)
+const id = computed(() => Number(/^#doc-(\d+)$/.exec(hash.value)?.[1] ?? 0))
+const invite = computed(() => /^#invite-([\w-]+)$/.exec(hash.value)?.[1] ?? '')
+const link = computed(() => /^#link-([\w-]+)$/.exec(hash.value)?.[1] ?? '')
+const update = () => { hash.value = location.hash }
+// Others see the name of whoever came by a link, so it is the first thing to ask. An account already has one.
+watch(guest, on => { if (on && !myName.value) naming.value = true })
+onMounted(() => { addEventListener('hashchange', update); void loadSession() })
 onUnmounted(() => removeEventListener('hashchange', update))
 </script>
 
 <template>
-  <Doc v-if="id" :id="id" :key="id" />
-  <Home v-else />
+  <main v-if="!session" class="desk"><template v-if="sessionError"><p class="notice" role="alert">{{ sessionError }}</p><button type="button" class="btn" @click="loadSession">{{ t.checkAgain }}</button></template></main>
+  <Enter v-else-if="team && (!account || invite || link)" :key="`${invite} ${link}`" :invite="invite" :link="link" />
+  <!-- Another account starts from nothing. -->
+  <template v-else>
+    <Doc v-if="id" :id="id" :key="`${account?.id} ${id}`" />
+    <main v-else-if="guest" class="desk"><p>{{ t.guestHome }}</p></main>
+    <Team v-else-if="hash === '#team' && account?.admin" :key="account.id" />
+    <Home v-else :key="account?.id" />
+  </template>
+  <NameDialog />
   <SettingsBar />
 </template>

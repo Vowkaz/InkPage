@@ -32,7 +32,8 @@ interface Attempt {
 export class SignIn {
   private attempt: Attempt | null = null
   private ended: 'none' | 'done' | 'failed' = 'none'
-  constructor(private cwd: string) {}
+  /** `home` is for a guest, whose account is kept apart. */
+  constructor(private cwd: string, private home?: string) {}
 
   state(): { signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string } {
     return this.attempt ? { signIn: 'waiting', url: this.attempt.url } : { signIn: this.ended }
@@ -71,7 +72,7 @@ export class SignIn {
   }
 
   private open(): Attempt {
-    const p = spawn(claudeCommand(), ['auth', 'login'], { env: claudeEnv(), cwd: this.cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+    const p = spawn(claudeCommand(), ['auth', 'login'], { env: claudeEnv(process.env, this.home), cwd: this.cwd, stdio: ['pipe', 'pipe', 'ignore'] })
     const link = Promise.withResolvers<string>()
     const closed = Promise.withResolvers<boolean>()
     const noLink = () => link.reject(new UserError('Claude Code did not give a sign-in link. Update it, or run `claude` in a terminal and sign in with /login.', 502))

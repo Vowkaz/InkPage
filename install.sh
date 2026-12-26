@@ -9,7 +9,7 @@ set -eu
 
 say() { printf '%s\n' "$@"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-answers() { curl -fsS --max-time 2 "http://localhost:$port/api/docs" >/dev/null 2>&1; }
+answers() { case $(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' "http://localhost:$port/api/docs" 2>/dev/null) in 200|401) ;; *) return 1 ;; esac; }
 
 # Everything is in a function, so a download cut in half runs nothing.
 main() {

@@ -47,11 +47,42 @@ export interface Look {
   fonts: Record<string, string>
 }
 
+/** Who made a change. The id is the same for as long as the person uses the same browser. */
+export interface Author { id: string; name: string }
+/** Someone who has the document open. `n` tells them apart, and gives them a color. */
+export interface Person extends Author { n: number; at?: Place }
+/** Where the cursor of someone is, or what they have selected. */
+export interface Place { part: Part; from: number; to: number }
+
+/** Someone of the team, or a program with a key. The account stays after it is cancelled, for the history. */
+export interface Account { id: number; name: string; kind: 'person' | 'agent'; admin: boolean; status: 'invited' | 'active' | 'cancelled' }
+/** Whether there are accounts, and whose this one is. A `guest` came by the link of a document in personal mode. */
+export interface SessionState { team: boolean; account: Account | null; guest?: true }
+
+/** What someone can do with a document: open and export it, change it, or also decide who else can. */
+export type Role = 'read' | 'edit' | 'manage'
+/** What a link lets people do. */
+export type LinkRole = 'read' | 'edit'
+/** Who can open a document in team mode. `team` is every person, but not the agents. */
+export interface AccessState { link: { code: string; role: LinkRole } | null; team: Role | null; accounts: (Pick<Account, 'id' | 'name' | 'kind' | 'admin'> & { role: Role | null })[] }
+export type LogEvent = 'team-on' | 'team-off' | 'signed-in' | 'sign-in-failed' | 'key-failed' | 'signed-out' | 'joined' | 'password-changed'
+  | 'account-added' | 'account-renewed' | 'account-cancelled' | 'access' | 'opened' | 'exported' | 'renamed' | 'deleted' | 'link' | 'linked'
+/** `who` is null for the command on the computer and for whoever is not known. `subject` is the account that was changed, or the old name of a document.
+ * In `access`, no subject is the whole team, and no role means it was taken away. In the events of accounts, `manage` is an administrator. */
+export interface LogEntry { id: number; at: number; event: LogEvent; who: { id: number; name: string } | null; doc: { id: number; name: string } | null; subject: string | null; role: Role | null
+  /** Only for what failed. */
+  address: string | null }
+
+export interface Address { ip: string; kind: 'network' | 'tailscale' }
+export type ShareState = { on: false } | { on: true; key: string; role: LinkRole; port: number; addresses: Address[] }
+
 export interface Revision {
   id: number
   kind: 'import' | 'claude' | 'manual' | 'undo'
   label: string
   changes: Change[]
+  /** Everyone who wrote in it, when that is known. */
+  authors: Author[]
   createdAt: number
 }
 
@@ -78,9 +109,11 @@ export interface Message {
   createdAt: number
 }
 
-export interface DocInfo { id: number; name: string; updatedAt: number }
+export interface DocInfo { id: number; name: string; updatedAt: number
+  /** What this account can do with it, in the list of team mode. */
+  role?: Role }
 
-export interface DocState extends DocInfo {
+export interface DocState extends Omit<DocInfo, 'role'> {
   /** Goes up with every change to the content, and is kept when the app restarts. */
   version: number
   /** The page that wrote this version, which already shows it. */
@@ -88,15 +121,34 @@ export interface DocState extends DocInfo {
   messages: Message[]
   revisions: Revision[]
   turn: TurnState | null
+  live: LiveAt | null
+  /** The last changes could not be saved, and are only in the memory of the app. */
+  unkept?: true
+  /** What whoever asks can do. */
+  role: 'owner' | Role
 }
-export interface DocContent extends Snapshot { version: number; look: Look }
+/** How many steps each part has had since `epoch` began, or null for a part that is not there. */
+export type Versions = Record<Part, number | null>
+export interface LiveAt { epoch: string; versions: Versions }
+export interface DocContent extends Snapshot, LiveAt { version: number; look: Look }
+
+/** Steps of ProseMirror that follow version `from` of a part, and the page that made each. */
+export interface StepBatch { part: Part; from: number; steps: object[]; clients: string[] }
 
 /** What the person has selected: the blocks it touches and the words, or only where the cursor is. */
 export interface Selection { blocks: string[]; text: string }
 
 export type Phase = 'writing' | 'searching' | 'running' | 'checking' | 'fixing'
-export interface TurnState { phase: Phase }
+/** `other` is a request of someone else, whose conversation is not shown. */
+export interface TurnState { phase: Phase; other?: true }
 
 export type ServerEvent =
   | { type: 'state'; state: DocState }
   | { type: 'phase'; phase: Phase }
+  | { type: 'steps'; epoch: string; batches: StepBatch[] }
+  /** Somebody added a header or a footer, still empty. */
+  | { type: 'people'; people: Person[] }
+  /** Which of them is this page. */
+  | { type: 'you'; n: number; id: string }
+  | { type: 'gone' }
+  | { type: 'part'; epoch: string; part: Part; node: Node }

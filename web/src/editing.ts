@@ -3,12 +3,13 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { CellSelection, selectedRect, TableMap } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { fixIds } from '../../shared/ids.ts'
 import { isCorner, placeOf, spots } from '../../shared/image.ts'
 import { byRole, isClause, labels, listLook, listOf, paraCss, runCss } from '../../shared/look.ts'
 import { setSpace, type Space } from '../../shared/para.ts'
 import { type Borders, bordersOf, dropCellBorders, evenColumns, lineColor, mergeCells, setBorders, setStand, splitCell, type Stand, standOf } from '../../shared/table.ts'
 import { newId } from '../../shared/text.ts'
-import type { Change, Css, Look, Node, Selection } from '../../shared/types.ts'
+import type { Change, Css, Look, Node, Person, Selection } from '../../shared/types.ts'
 
 /* What the editor does beyond what Tiptap brings: lists as Word keeps them, ids, and what is drawn over the text. */
 
@@ -200,29 +201,28 @@ export function afterSplit(tr: Transaction, look: Look, atEnd: boolean) {
 }
 
 /** Ids stay unique. After a split the one with the text keeps its id, and the end of a section stays with the last. */
-export function uniqueIds(state: EditorState): Transaction | null {
-  const seen = new Map<string, { node: PMNode; pos: number }>()
-  let tr: Transaction | null = null
-  const set = (pos: number, attrs: object) => { tr ??= state.tr; tr.setNodeMarkup(pos, undefined, { ...tr.doc.nodeAt(pos)!.attrs, ...attrs }) }
-  state.doc.descendants((node, pos) => {
-    if ('id' in node.attrs) {
-      const first = seen.get(node.attrs.id)
-      if (!node.attrs.id) set(pos, { id: newId() })
-      else if (!first) seen.set(node.attrs.id, { node, pos })
-      else {
-        if (first.node.attrs.sect && node.attrs.sect) set(first.pos, { sect: null })
-        if (!first.node.content.size && node.content.size) { set(first.pos, { id: newId() }); seen.set(node.attrs.id, { node, pos }) } else set(pos, { id: newId() })
-      }
-    }
-    return !isParagraph(node)
-  })
-  return tr
-}
+export const uniqueIds = (state: EditorState): Transaction | null => fixIds(state.doc, () => state.tr)
 
 /* What is drawn over the text */
 
 export const marksKey = new PluginKey<DecorationSet>('changes')
+export const cursorsKey = new PluginKey<DecorationSet>('cursors')
 export const findKey = new PluginKey<{ query: string; at: number; hits: [number, number][] }>('find')
+
+/** Where the others are. Their text may be ahead of their place, so a place past the end is the end. */
+export function drawCursors(doc: PMNode, people: Person[], name: (p: Person) => string): DecorationSet {
+  return DecorationSet.create(doc, people.flatMap(p => {
+    const [from, to] = [p.at!.from, p.at!.to].map(x => Math.min(x, doc.content.size)), who = { 'data-person': String((p.n - 1) % 6 + 1) }
+    const caret = () => {
+      const dom = document.createElement('span')
+      dom.className = 'caret'
+      dom.dataset.person = who['data-person']
+      dom.appendChild(document.createElement('span')).textContent = name(p)
+      return dom
+    }
+    return [Decoration.widget(to, caret, { side: 1, key: `${p.n} ${name(p)}`, ignoreSelection: true }), ...(from < to ? [Decoration.inline(from, to, { class: 'held', ...who })] : [])]
+  }))
+}
 
 function drawLabels(doc: PMNode, look: Look, start: string): DecorationSet {
   const all = labels(outline(doc), look)
@@ -408,10 +408,12 @@ export const Ink = Extension.create<InkOptions>({
       return true
     }
     return [
-      new Plugin({ appendTransaction: (trs, _, state) => (trs.some(t => t.docChanged) ? uniqueIds(state) : null) }),
+      // What comes from others was already put right by the server.
+      new Plugin({ appendTransaction: (trs, _, state) => (trs.some(t => t.docChanged && t.getMeta('rebased') === undefined) ? uniqueIds(state) : null) }),
       new Plugin<DecorationSet>({ key: labelsKey, state: { init: (_, s) => drawLabels(s.doc, o.look, o.start), apply: (tr, old) => (tr.docChanged ? drawLabels(tr.doc, o.look, o.start) : old) }, props: { decorations: s => labelsKey.getState(s) } }),
       new Plugin<DecorationSet>({ key: placesKey, state: { init: (_, s) => places(s.doc), apply: (tr, old) => (tr.docChanged ? places(tr.doc) : old) }, props: { decorations: s => placesKey.getState(s) } }),
       new Plugin<DecorationSet>({ key: marksKey, state: { init: () => DecorationSet.empty, apply: (tr, old) => { const c: Change[] | undefined = tr.getMeta(marksKey); return c ? drawChanges(tr.doc, c, o.part, o.gone) : old.map(tr.mapping, tr.doc) } }, props: { decorations: s => marksKey.getState(s) } }),
+      new Plugin<DecorationSet>({ key: cursorsKey, state: { init: () => DecorationSet.empty, apply: (tr, old) => tr.getMeta(cursorsKey) ?? old.map(tr.mapping, tr.doc) }, props: { decorations: s => cursorsKey.getState(s) } }),
       new Plugin({
         key: findKey,
         state: { init: () => ({ query: '', at: -1, hits: [] as [number, number][] }), apply: (tr, old) => { const now = { ...old, ...tr.getMeta(findKey) }; return tr.docChanged || now.query !== old.query ? { ...now, hits: search(tr.doc, now.query) } : now } },

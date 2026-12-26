@@ -5,6 +5,7 @@ import { api } from './api.ts'
 import { t, when } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelScape from './PixelScape.vue'
+import { account, team } from './session.ts'
 
 const docs = ref<DocInfo[] | null>(null)
 const error = ref('')
@@ -62,7 +63,7 @@ onMounted(() => { document.title = 'InkPage'; void load() })
           <a :href="`#doc-${d.id}`">{{ d.name }}</a>
           <span class="dots" aria-hidden="true">{{ '.'.repeat(200) }}</span>
           <time>{{ when(d.updatedAt) }}</time>
-          <button class="btn quiet" :aria-label="t.deleteOf(d.name)" @click="askDelete(d)">{{ t.delete }}</button>
+          <button v-if="!team || account?.admin" class="btn quiet" :aria-label="t.deleteOf(d.name)" @click="askDelete(d)">{{ t.delete }}</button>
         </li>
       </ul>
       <p v-else-if="docs">{{ t.none }}</p>

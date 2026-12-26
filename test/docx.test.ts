@@ -4,20 +4,29 @@ import { writeDocx } from '../server/docx-write.ts'
 import { Package } from '../server/docx-xml.ts'
 import { Paper } from '../server/document.ts'
 import { blank } from '../server/template.ts'
+import { checkValues } from '../server/values.ts'
 import { labels } from '../shared/look.ts'
 import { PLACES, placeOf, setPlace, spots } from '../shared/image.ts'
 import { setSpace } from '../shared/para.ts'
+import { schema } from '../shared/schema.ts'
 import { bordersOf, cellCss, evenColumns, setStand, standOf } from '../shared/table.ts'
 import { readable, walk } from '../shared/text.ts'
 import type { Snapshot } from '../shared/types.ts'
 import { docx, p, picture, PNG, toc } from './docx-files.ts'
 
-const open = async (data: Buffer) => readDocx(await Package.open(data))
+const empty = schema().nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph' }] })
+/** Everything these tests read or write must also be allowed when someone types next to it. */
+const open = async (data: Buffer) => {
+  const o = await readDocx(await Package.open(data))
+  for (const n of [o.snapshot.body, o.snapshot.header, o.snapshot.footer]) if (n) checkValues(schema().nodeFromJSON(n), empty)
+  return o
+}
 const text = async (data: Buffer, path = 'word/document.xml') => (await Package.open(data)).text(path)
 /** Opens a file, changes it and gives back what was written. */
 async function edit(data: Buffer, change: (paper: Paper, snap: Snapshot) => void, media: (n: string) => Buffer | undefined = () => undefined) {
   const { snapshot, look } = await open(data)
   change(new Paper(snapshot, look), snapshot)
+  checkValues(schema().nodeFromJSON(snapshot.body), empty)
   const out = await writeDocx(data, snapshot, media)
   return { out, xml: await text(out), again: await open(out) }
 }

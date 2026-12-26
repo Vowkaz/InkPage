@@ -1,12 +1,14 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from './api.ts'
 import { t } from './lang.ts'
 
-/** The Claude account in use. `account` only comes to the computer that runs the app. */
-export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
+/** The Claude account in use. `account` only comes to whose it is. `own` is a guest or a person of the team, who signs in to an account of their own. */
+export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; own?: true; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
 
 /** Shared, because the bar at the bottom and the notice on the page show the same sign-in. Null until known. */
 export const login = ref<Login | null>(null)
+/** Can sign in from here, to the account of this computer or to their own. */
+export const canSignIn = computed(() => !!login.value?.local || !!login.value?.own)
 export const loginError = ref('')
 export const loginBusy = ref(false)
 /** Just signed in: true for a moment, so that the page can say so. */

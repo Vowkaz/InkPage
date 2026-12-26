@@ -114,6 +114,7 @@ footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-sof
   <dl>
     <dt data-t="ask">Pedir no chat</dt><dd data-t="askText">Escrever, encurtar, corrigir, reorganizar, formatar, ou só uma pergunta sobre o texto. Selecione um trecho para o pedido valer só nele.</dd>
     <dt data-t="hand">Escrever à mão</dt><dd data-t="handText">Títulos, fontes, cores, listas, links, espaços, imagens, cabeçalho e rodapé. Salva sozinho.</dd>
+    <dt data-t="together">Escrever junto</dt><dd data-t="togetherText">Compartilhe um documento por link: cada um vê o texto e o cursor dos outros na hora. O link abre só aquele documento, para ler ou editar.</dd>
     <dt data-t="contracts">Contratos e ofícios</dt><dd data-t="contractsText">Cláusulas numeradas (1., 1.1., 1.1.1.), lugar para assinar, “Página X de Y” e tabelas com células mescladas.</dd>
     <dt data-t="files">Abrir e exportar .docx</dt><dd data-t="filesText">O parágrafo em que ninguém mexeu volta ao arquivo exatamente como era. O que o InkPage não edita, como um sumário ou uma equação, continua lá.</dd>
     <dt data-t="pdfs">Exportar em PDF</dt><dd data-t="pdfsText">Com as páginas exatas, pelo LibreOffice, se ele estiver instalado.</dd>
@@ -134,7 +135,7 @@ footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-sof
 
   <h2 data-t="data">Seus dados</h2>
   <p data-t="data1">Os documentos ficam no seu computador, em <code>~/.local/share/inkpage</code>. O texto do documento vai para a Anthropic, pela sua conta, só quando você faz um pedido. Com o botão Web ligado, as perguntas da busca também saem do computador e podem citar o que está no documento. O InkPage não usa chave de API.</p>
-  <p data-t="data2">O app só responde ao próprio computador e não tem senha. Se você o abrir para a rede, quem chegar até ele pode ler, mudar e apagar seus documentos.</p>
+  <p data-t="data2">O app só responde ao próprio computador e não tem senha. Um link compartilhado abre só o documento dele, para quem está na sua rede ou no seu Tailscale. Se você abrir o app inteiro para a rede, quem chegar até ele pode ler, mudar e apagar seus documentos.</p>
 
   <h2 data-t="agent">Usar com um agente de IA</h2>
   <p data-t="agentText">Um agente que roda comandos no mesmo computador também pode criar e editar documentos. Entregue a ele o <a href="https://github.com/Vowkaz/InkPage/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>

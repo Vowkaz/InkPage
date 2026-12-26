@@ -30,6 +30,7 @@ The code goes to `~/inkpage`. On Linux with systemd, InkPage also starts right a
 - **Contracts and letters:** clauses numbered 1., 1.1., 1.1.1., places to sign, "Page X of Y", and tables with merged cells, fills and borders.
 - **See what changed:** new text is yellow, and `[-]` shows what was removed.
 - **Undo:** every change goes into the history, yours or Claude's. It keeps the last 200 versions.
+- **Write together:** share a document by link, and see each other's text and cursor live. See [below](#share-a-document).
 - **Web search:** off until you turn on **Web** for a request. You see the questions and the sources.
 - **PDF:** made by LibreOffice, with the exact pages.
 
@@ -52,6 +53,22 @@ The original file is kept, and a paragraph you did not touch goes back to it exa
 
 The Claude that reads your document has no tools: it can only answer with text. Web searches go to a separate Claude that never sees the document.
 
+## Share a document
+
+Open the document on the computer that runs InkPage, click **Share**, and send the link or show the QR code. Each person picks a name, with no sign-up.
+
+- **The link opens only that document,** to read and edit or only to read. Whoever comes by it does not see your other documents, and cannot rename, delete or share this one.
+- **Everyone writes at the same time,** even in the same paragraph. Ctrl+Z undoes only what you typed yourself. The history says who changed what, and undoing other people's changes asks first.
+- **To ask Claude,** each person signs in with their own Claude account, on the page itself, and has their own conversation. In the history, others see that a request was made, but not what it said. Their sign-in is kept by Claude Code on this computer, apart from yours, and is erased when they sign out or lose access. Whoever controls this computer could reach it, so they should trust you. During a request, the document is locked for everyone.
+- **The link stays the same** until you click **Stop sharing**, even if InkPage restarts. While InkPage is closed, nobody can get in. If the address of your computer changes, copy the link again. **New link** cuts off everyone who used the old one.
+- **If the link does not open,** allow the port it shows (4691, one above the port of the app) in the firewall of this computer.
+
+The link works on your own network, and the connection is not encrypted. For someone elsewhere, install [Tailscale](https://tailscale.com/download) on both sides, which encrypts it, and [share this computer with them](https://tailscale.com/kb/1084/sharing).
+
+## Use it with a team
+
+With **Turn on team mode**, at the bottom of the page on the computer that runs InkPage, everyone comes in with a name and a password. Whoever creates a document chooses who reads, edits or manages it, and a log says who opened what. See [docs/team.md](docs/team.md).
+
 ## Your data
 
 - Documents are stored on your computer, in `~/.local/share/inkpage`.
@@ -59,7 +76,7 @@ The Claude that reads your document has no tools: it can only answer with text. 
 - With **Web** on, the search questions also leave your computer, and they can mention what is in your document.
 - Claude Code keeps its own local record of the conversations.
 
-**There is no sign-in.** The app only answers your own computer, but any program running on it can read, change and delete your documents.
+**Without team mode there is no sign-in.** Unless you share a document, the app only answers your own computer, but any program running on it can read, change and delete your documents.
 
 ## Manage the service
 
@@ -73,14 +90,15 @@ An agent that runs commands on the same computer can create and edit documents. 
 
 | Variable | What it changes | Default |
 | --- | --- | --- |
-| `PORT` | Port of the app | `4690` |
+| `PORT` | Port of the app. Shared documents use the next one | `4690` |
 | `INKPAGE_DATA` | Folder of the documents | `~/.local/share/inkpage` |
 | `INKPAGE_CLAUDE_BIN` | The `claude` command to run | `claude` |
 | `INKPAGE_SOFFICE_BIN` | The LibreOffice command to run | `soffice` |
 | `INKPAGE_HOST` | Address the server listens on | `127.0.0.1` |
 | `INKPAGE_ALLOWED_HOSTS` | Other names or addresses you open it by, separated by commas | none |
+| `INKPAGE_PROXY` | `1` when a proxy on this computer brings the others, in [team mode](docs/team.md#https) | none |
 
-Opening it to the network has no encryption and no sign-in: anyone who reaches the port can use your documents and your Claude plan. Blocking other people, with a firewall, a VPN or a proxy with a password, is up to you.
+To share a document, use **Share**, which needs none of this. Without [team mode](docs/team.md), opening the whole app to the network has no encryption and no sign-in: anyone who reaches the port can use your documents and your Claude plan. Blocking other people, with a firewall, a VPN or a proxy with a password, is up to you.
 
 ## Development
 
